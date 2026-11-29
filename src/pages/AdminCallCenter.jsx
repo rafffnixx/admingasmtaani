@@ -1,171 +1,126 @@
-// 📁 gas-mtaani-admin/src/pages/AdminCallCenter.jsx
-import React, { useState, useEffect } from 'react';
-import {
-  Box, Typography, Paper, Tabs, Tab, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Button, Chip, CircularProgress, Avatar
-} from '@mui/material';
-import { Phone, Person, Storefront } from '@mui/icons-material';
-import { Colors } from '../utils/colors';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, Alert } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { createAgoraRtcEngine, ChannelProfileType, ClientRoleType } from 'react-native-agora';
+import { Colors } from '../../utils/colors';
+import api from '../../services/api';
 
-export default function AdminCallCenter() {
-  const [tabValue, setTabValue] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [users, setUsers] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [callingId, setCallingId] = useState(null);
+export default function IncomingSupportCallScreen({ navigation, route }) {
+  const { call_id, channel_name, caller_name } = route.params || {};
+  const [callState, setCallState] = useState('ringing'); // ringing | connecting | connected
+  const [muted, setMuted] = useState(false);
+  const engineRef = useRef(null);
 
   useEffect(() => {
-    fetchData();
+    return () => { cleanup(); };
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const cleanup = () => {
     try {
-      const token = localStorage.getItem('admin_token') || localStorage.getItem('token');
-      
-      // Fetch Users (Assuming you have a combined endpoint or fetch both)
-      // For this example, I'll fetch agents and customers
-      const [agentsRes, customersRes, historyRes] = await Promise.all([
-        fetch('https://gas-mtaani-backend.onrender.com/api/admin/agents', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => []),
-        fetch('https://gas-mtaani-backend.onrender.com/api/admin/customers', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => []),
-        fetch('https://gas-mtaani-backend.onrender.com/api/agora/history', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => [])
-      ]);
-
-      const combinedUsers = [
-        ...(Array.isArray(agentsRes) ? agentsRes : agentsRes.data || []).map(a => ({ ...a, role: 'agent', name: a.business_name || a.full_name })),
-        ...(Array.isArray(customersRes) ? customersRes : customersRes.data || []).map(c => ({ ...c, role: 'customer', name: c.full_name }))
-      ];
-
-      setUsers(combinedUsers);
-      setHistory(Array.isArray(historyRes) ? historyRes : []);
-
-    } catch (err) {
-      console.error('Failed to fetch data', err);
-    } finally {
-      setLoading(false);
-    }
+      engineRef.current?.leaveChannel();
+      engineRef.current?.release();
+      engineRef.current = null;
+    } catch (e) {}
   };
 
-  const handleCall = async (userId) => {
-    setCallingId(userId);
+  const handleAnswer = async () => {
+    setCallState('connecting');
     try {
-      const token = localStorage.getItem('admin_token') || localStorage.getItem('token');
-      const res = await fetch('https://gas-mtaani-backend.onrender.com/api/agora/admin-call/ring', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ target_user_id: userId })
+      // 1. Ask backend for our token (same channel as admin)
+      const res = await api.post(`/support-calls/${call_id}/answer`);
+      const { app_id, token, uid } = res.data;
+
+      // 2. Init Agora
+      const engine = createAgoraRtcEngine();
+      engine.initialize({ appId: app_id });
+      engineRef.current = engine;
+
+      engine.addListener('onJoinChannelSuccess', () => setCallState('connected'));
+      engine.addListener('onUserOffline', () => {
+        Alert.alert('Call ended', 'The support agent has hung up.');
+        cleanup();
+        navigation.goBack();
       });
-      const data = await res.json();
-      
-      if (data.success) {
-        alert('📞 Ringing device... Wait for them to answer.');
-        fetchData(); // Refresh history
-      } else {
-        alert(`Failed to call: ${data.error}`);
-      }
+
+      await engine.enableAudio();
+      await engine.setChannelProfile(ChannelProfileType.ChannelProfileCommunication);
+      await engine.setClientRole(ClientRoleType.ClientRoleBroadcaster);
+      await engine.joinChannel(token, channel_name, uid, {
+        channelProfile: ChannelProfileType.ChannelProfileCommunication,
+        clientRoleType: ClientRoleType.ClientRoleBroadcaster,
+      });
     } catch (err) {
-      alert('Error making call');
-    } finally {
-      setCallingId(null);
+      console.error('Answer error:', err);
+      Alert.alert('Error', 'Could not join the call.');
+      setCallState('ringing');
     }
   };
 
-  if (loading) {
-    return <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}><CircularProgress /></Box>;
-  }
+  const handleDecline = async () => {
+    try { await api.post(`/support-calls/${call_id}/decline`).catch(() => {}); } catch (e) {}
+    navigation.goBack();
+  };
+
+  const handleEnd = async () => {
+    try { await api.post(`/support-calls/${call_id}/end`).catch(() => {}); } catch (e) {}
+    cleanup();
+    navigation.goBack();
+  };
 
   return (
-    <Box>
-      <Typography variant="h4" fontWeight="bold" mb={3}>Call Center</Typography>
-      
-      <Tabs value={tabValue} onChange={(e, v) => setTabValue(v)} sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
-        <Tab label="Directory" />
-        <Tab label="Call History" />
-      </Tabs>
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Icon name="headset" size={48} color={Colors.white} />
+        <Text style={styles.callerName}>{caller_name || 'Gas Mtaani Support'}</Text>
+        <Text style={styles.callType}>
+          {callState === 'ringing' && 'Incoming call…'}
+          {callState === 'connecting' && 'Connecting…'}
+          {callState === 'connected' && 'In call'}
+        </Text>
+      </View>
 
-      {/* TAB 0: DIRECTORY (CALL USERS) */}
-      {tabValue === 0 && (
-        <TableContainer component={Paper}>
-          <Table>
-            <TableHead sx={{ bgcolor: Colors.gray[50] }}>
-              <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell>Role</TableCell>
-                <TableCell>Phone</TableCell>
-                <TableCell align="center">Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {users.map((user) => (
-                <TableRow key={user.id} hover>
-                  <TableCell>
-                    <Box display="flex" alignItems="center" gap={1.5}>
-                      <Avatar sx={{ bgcolor: user.role === 'agent' ? Colors.primary : '#3B82F6', width: 32, height: 32 }}>
-                        {user.role === 'agent' ? <Storefront fontSize="small" /> : <Person fontSize="small" />}
-                      </Avatar>
-                      <Typography fontWeight={500}>{user.name}</Typography>
-                    </Box>
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="small" label={user.role.toUpperCase()} color={user.role === 'agent' ? 'warning' : 'info'} />
-                  </TableCell>
-                  <TableCell>{user.phone_number}</TableCell>
-                  <TableCell align="center">
-                    <Button
-                      variant="contained"
-                      size="small"
-                      startIcon={<Phone />}
-                      disabled={callingId === user.id}
-                      onClick={() => handleCall(user.id)}
-                      sx={{ bgcolor: Colors.primary, '&:hover': { bgcolor: Colors.primaryDark } }}
-                    >
-                      {callingId === user.id ? 'Ringing...' : 'Call'}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
+      <View style={styles.actions}>
+        {callState === 'ringing' && (
+          <>
+            <TouchableOpacity style={[styles.btn, styles.btnDecline]} onPress={handleDecline}>
+              <Icon name="phone-hangup" size={32} color={Colors.white} />
+              <Text style={styles.btnLabel}>Decline</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.btn, styles.btnAnswer]} onPress={handleAnswer}>
+              <Icon name="phone" size={32} color={Colors.white} />
+              <Text style={styles.btnLabel}>Answer</Text>
+            </TouchableOpacity>
+          </>
+        )}
 
-      {/* TAB 1: CALL HISTORY */}
-      {tabValue === 1 && (
-        <TableContainer component={Paper}>
-          <Table>
-            <TableHead sx={{ bgcolor: Colors.gray[50] }}>
-              <TableRow>
-                <TableCell>Date / Time</TableCell>
-                <TableCell>Contact</TableCell>
-                <TableCell>Type</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell>Duration</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {history.length === 0 ? (
-                <TableRow><TableCell colSpan={5} align="center">No call history found.</TableCell></TableRow>
-              ) : (
-                history.map((log) => (
-                  <TableRow key={log.id} hover>
-                    <TableCell>{new Date(log.created_at).toLocaleString()}</TableCell>
-                    <TableCell>{log.callee_name || log.caller_name}</TableCell>
-                    <TableCell>{log.order_id ? 'Order Call' : 'Support Call'}</TableCell>
-                    <TableCell>
-                      <Chip 
-                        size="small" 
-                        label={log.status.toUpperCase()} 
-                        color={log.status === 'ended' ? 'default' : log.status === 'answered' ? 'success' : 'warning'} 
-                      />
-                    </TableCell>
-                    <TableCell>{log.duration_seconds ? `${log.duration_seconds}s` : '-'}</TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-    </Box>
+        {callState === 'connected' && (
+          <>
+            <TouchableOpacity
+              style={[styles.btn, muted ? styles.btnDecline : styles.btnNeutral]}
+              onPress={() => setMuted(!muted)}>
+              <Icon name={muted ? 'microphone-off' : 'microphone'} size={32} color={Colors.white} />
+              <Text style={styles.btnLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.btn, styles.btnDecline]} onPress={handleEnd}>
+              <Icon name="phone-hangup" size={32} color={Colors.white} />
+              <Text style={styles.btnLabel}>End</Text>
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.primary },
+  header: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  callerName: { fontSize: 26, fontWeight: 'bold', color: Colors.white, marginTop: 20 },
+  callType: { fontSize: 15, color: Colors.white, opacity: 0.8, marginTop: 8 },
+  actions: { flexDirection: 'row', justifyContent: 'space-evenly', paddingBottom: 60, paddingHorizontal: 20 },
+  btn: { width: 80, height: 80, borderRadius: 40, justifyContent: 'center', alignItems: 'center' },
+  btnAnswer: { backgroundColor: '#2E7D32' },
+  btnDecline: { backgroundColor: '#C62828' },
+  btnNeutral: { backgroundColor: '#455A64' },
+  btnLabel: { color: Colors.white, marginTop: 8, fontSize: 13, fontWeight: '600' },
+});
