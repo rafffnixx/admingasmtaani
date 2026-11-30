@@ -1,126 +1,230 @@
+// 📁 gas-mtaani-admin/src/pages/AdminCallCenter.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, Alert } from 'react-native';
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import { createAgoraRtcEngine, ChannelProfileType, ClientRoleType } from 'react-native-agora';
-import { Colors } from '../../utils/colors';
-import api from '../../services/api';
+import {
+  Box, Typography, Paper, Tabs, Tab, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableRow, Button, Chip, CircularProgress, Avatar,
+  Alert
+} from '@mui/material';
+import { Phone, Person, Storefront, CallEnd } from '@mui/icons-material';
+import { Colors } from '../utils/colors';
 
-export default function IncomingSupportCallScreen({ navigation, route }) {
-  const { call_id, channel_name, caller_name } = route.params || {};
-  const [callState, setCallState] = useState('ringing'); // ringing | connecting | connected
-  const [muted, setMuted] = useState(false);
-  const engineRef = useRef(null);
+export default function AdminCallCenter() {
+  const [tabValue, setTabValue] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [users, setUsers] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [callingId, setCallingId] = useState(null);
+  const [callError, setCallError] = useState(null);
+  const [activeCall, setActiveCall] = useState(null); // { userId, callId, name }
+
+  // 👈 Ringtone Audio Reference
+  const ringtoneRef = useRef(null);
 
   useEffect(() => {
-    return () => { cleanup(); };
+    fetchData();
+    // Pre-load the ringtone
+    ringtoneRef.current = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
+    ringtoneRef.current.loop = true;
+
+    return () => {
+      if (ringtoneRef.current) {
+        ringtoneRef.current.pause();
+      }
+    };
   }, []);
 
-  const cleanup = () => {
+  const fetchData = async () => {
+    setLoading(true);
     try {
-      engineRef.current?.leaveChannel();
-      engineRef.current?.release();
-      engineRef.current = null;
-    } catch (e) {}
-  };
+      const token = localStorage.getItem('admin_token') || localStorage.getItem('token');
+      
+      const [agentsRes, customersRes, historyRes] = await Promise.all([
+        fetch('https://gas-mtaani-backend.onrender.com/api/admin/agents', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => []),
+        fetch('https://gas-mtaani-backend.onrender.com/api/admin/customers', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => []),
+        fetch('https://gas-mtaani-backend.onrender.com/api/agora/history', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => [])
+      ]);
 
-  const handleAnswer = async () => {
-    setCallState('connecting');
-    try {
-      // 1. Ask backend for our token (same channel as admin)
-      const res = await api.post(`/support-calls/${call_id}/answer`);
-      const { app_id, token, uid } = res.data;
+      const combinedUsers = [
+        ...(Array.isArray(agentsRes) ? agentsRes : agentsRes.data || []).map(a => ({ ...a, role: 'agent', name: a.business_name || a.full_name })),
+        ...(Array.isArray(customersRes) ? customersRes : customersRes.data || []).map(c => ({ ...c, role: 'customer', name: c.full_name }))
+      ];
 
-      // 2. Init Agora
-      const engine = createAgoraRtcEngine();
-      engine.initialize({ appId: app_id });
-      engineRef.current = engine;
+      setUsers(combinedUsers);
+      setHistory(Array.isArray(historyRes) ? historyRes : []);
 
-      engine.addListener('onJoinChannelSuccess', () => setCallState('connected'));
-      engine.addListener('onUserOffline', () => {
-        Alert.alert('Call ended', 'The support agent has hung up.');
-        cleanup();
-        navigation.goBack();
-      });
-
-      await engine.enableAudio();
-      await engine.setChannelProfile(ChannelProfileType.ChannelProfileCommunication);
-      await engine.setClientRole(ClientRoleType.ClientRoleBroadcaster);
-      await engine.joinChannel(token, channel_name, uid, {
-        channelProfile: ChannelProfileType.ChannelProfileCommunication,
-        clientRoleType: ClientRoleType.ClientRoleBroadcaster,
-      });
     } catch (err) {
-      console.error('Answer error:', err);
-      Alert.alert('Error', 'Could not join the call.');
-      setCallState('ringing');
+      console.error('Failed to fetch data', err);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleDecline = async () => {
-    try { await api.post(`/support-calls/${call_id}/decline`).catch(() => {}); } catch (e) {}
-    navigation.goBack();
+  const handleCall = async (userId, userName) => {
+    setCallingId(userId);
+    setCallError(null);
+    
+    // 👈 Start the beep immediately
+    if (ringtoneRef.current) {
+      ringtoneRef.current.play().catch(e => console.log('Audio blocked by browser:', e));
+    }
+
+    try {
+      const token = localStorage.getItem('admin_token') || localStorage.getItem('token');
+      const res = await fetch('https://gas-mtaani-backend.onrender.com/api/agora/admin-call/ring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ target_user_id: userId })
+      });
+      const data = await res.json();
+      
+      if (data.success) {
+        setActiveCall({ userId, callId: data.call_id, name: userName });
+        // Stop the beep after 30 seconds (or when you manually end it)
+        setTimeout(() => {
+          if (ringtoneRef.current) ringtoneRef.current.pause();
+          setCallingId(null);
+          setActiveCall(null);
+        }, 30000);
+      } else {
+        if (ringtoneRef.current) ringtoneRef.current.pause();
+        setCallError(data.error);
+        setCallingId(null);
+      }
+    } catch (err) {
+      if (ringtoneRef.current) ringtoneRef.current.pause();
+      setCallError('Error making call. Check your network.');
+      setCallingId(null);
+    }
   };
 
-  const handleEnd = async () => {
-    try { await api.post(`/support-calls/${call_id}/end`).catch(() => {}); } catch (e) {}
-    cleanup();
-    navigation.goBack();
+  const handleEndCall = async () => {
+    if (ringtoneRef.current) ringtoneRef.current.pause();
+    if (activeCall) {
+      try {
+        const token = localStorage.getItem('admin_token') || localStorage.getItem('token');
+        await fetch(`https://gas-mtaani-backend.onrender.com/api/agora/support-calls/${activeCall.callId}/end`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      } catch (e) {}
+    }
+    setActiveCall(null);
+    setCallingId(null);
   };
+
+  if (loading) {
+    return <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}><CircularProgress /></Box>;
+  }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Icon name="headset" size={48} color={Colors.white} />
-        <Text style={styles.callerName}>{caller_name || 'Gas Mtaani Support'}</Text>
-        <Text style={styles.callType}>
-          {callState === 'ringing' && 'Incoming call…'}
-          {callState === 'connecting' && 'Connecting…'}
-          {callState === 'connected' && 'In call'}
-        </Text>
-      </View>
+    <Box>
+      <Typography variant="h4" fontWeight="bold" mb={3}>Call Center</Typography>
+      
+      {callError && (
+        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setCallError(null)}>
+          {callError}
+        </Alert>
+      )}
 
-      <View style={styles.actions}>
-        {callState === 'ringing' && (
-          <>
-            <TouchableOpacity style={[styles.btn, styles.btnDecline]} onPress={handleDecline}>
-              <Icon name="phone-hangup" size={32} color={Colors.white} />
-              <Text style={styles.btnLabel}>Decline</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.btn, styles.btnAnswer]} onPress={handleAnswer}>
-              <Icon name="phone" size={32} color={Colors.white} />
-              <Text style={styles.btnLabel}>Answer</Text>
-            </TouchableOpacity>
-          </>
-        )}
+      {/* 👈 ACTIVE CALL BANNER */}
+      {activeCall && (
+        <Paper sx={{ p: 2, mb: 3, bgcolor: '#E8F5E9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box>
+            <Typography variant="h6" color="success.main">Ringing {activeCall.name}...</Typography>
+            <Typography variant="body2" color="text.secondary">Waiting for them to answer the call.</Typography>
+          </Box>
+          <Button variant="contained" color="error" startIcon={<CallEnd />} onClick={handleEndCall}>
+            End Call
+          </Button>
+        </Paper>
+      )}
 
-        {callState === 'connected' && (
-          <>
-            <TouchableOpacity
-              style={[styles.btn, muted ? styles.btnDecline : styles.btnNeutral]}
-              onPress={() => setMuted(!muted)}>
-              <Icon name={muted ? 'microphone-off' : 'microphone'} size={32} color={Colors.white} />
-              <Text style={styles.btnLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.btn, styles.btnDecline]} onPress={handleEnd}>
-              <Icon name="phone-hangup" size={32} color={Colors.white} />
-              <Text style={styles.btnLabel}>End</Text>
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
-    </SafeAreaView>
+      <Tabs value={tabValue} onChange={(e, v) => setTabValue(v)} sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
+        <Tab label="Directory" />
+        <Tab label="Call History" />
+      </Tabs>
+
+      {tabValue === 0 && (
+        <TableContainer component={Paper}>
+          <Table>
+            <TableHead sx={{ bgcolor: Colors.gray[50] }}>
+              <TableRow>
+                <TableCell>Name</TableCell>
+                <TableCell>Role</TableCell>
+                <TableCell>Phone</TableCell>
+                <TableCell align="center">Action</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {users.map((user) => (
+                <TableRow key={user.id} hover>
+                  <TableCell>
+                    <Box display="flex" alignItems="center" gap={1.5}>
+                      <Avatar sx={{ bgcolor: user.role === 'agent' ? Colors.primary : '#3B82F6', width: 32, height: 32 }}>
+                        {user.role === 'agent' ? <Storefront fontSize="small" /> : <Person fontSize="small" />}
+                      </Avatar>
+                      <Typography fontWeight={500}>{user.name}</Typography>
+                    </Box>
+                  </TableCell>
+                  <TableCell>
+                    <Chip size="small" label={user.role.toUpperCase()} color={user.role === 'agent' ? 'warning' : 'info'} />
+                  </TableCell>
+                  <TableCell>{user.phone_number}</TableCell>
+                  <TableCell align="center">
+                    <Button
+                      variant="contained"
+                      size="small"
+                      startIcon={callingId === user.id ? <CircularProgress size={16} color="inherit" /> : <Phone />}
+                      disabled={callingId === user.id || activeCall !== null}
+                      onClick={() => handleCall(user.id, user.name)}
+                      sx={{ bgcolor: Colors.primary, '&:hover': { bgcolor: Colors.primaryDark } }}
+                    >
+                      {callingId === user.id ? 'Ringing...' : 'Call'}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+
+      {tabValue === 1 && (
+        <TableContainer component={Paper}>
+          <Table>
+            <TableHead sx={{ bgcolor: Colors.gray[50] }}>
+              <TableRow>
+                <TableCell>Date / Time</TableCell>
+                <TableCell>Contact</TableCell>
+                <TableCell>Type</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Duration</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {history.length === 0 ? (
+                <TableRow><TableCell colSpan={5} align="center">No call history found.</TableCell></TableRow>
+              ) : (
+                history.map((log) => (
+                  <TableRow key={log.id} hover>
+                    <TableCell>{new Date(log.created_at).toLocaleString()}</TableCell>
+                    <TableCell>{log.callee_name || log.caller_name}</TableCell>
+                    <TableCell>{log.order_id ? 'Order Call' : 'Support Call'}</TableCell>
+                    <TableCell>
+                      <Chip 
+                        size="small" 
+                        label={log.status.toUpperCase()} 
+                        color={log.status === 'ended' ? 'default' : log.status === 'answered' ? 'success' : 'warning'} 
+                      />
+                    </TableCell>
+                    <TableCell>{log.duration_seconds ? `${log.duration_seconds}s` : '-'}</TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </Box>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.primary },
-  header: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  callerName: { fontSize: 26, fontWeight: 'bold', color: Colors.white, marginTop: 20 },
-  callType: { fontSize: 15, color: Colors.white, opacity: 0.8, marginTop: 8 },
-  actions: { flexDirection: 'row', justifyContent: 'space-evenly', paddingBottom: 60, paddingHorizontal: 20 },
-  btn: { width: 80, height: 80, borderRadius: 40, justifyContent: 'center', alignItems: 'center' },
-  btnAnswer: { backgroundColor: '#2E7D32' },
-  btnDecline: { backgroundColor: '#C62828' },
-  btnNeutral: { backgroundColor: '#455A64' },
-  btnLabel: { color: Colors.white, marginTop: 8, fontSize: 13, fontWeight: '600' },
-});
