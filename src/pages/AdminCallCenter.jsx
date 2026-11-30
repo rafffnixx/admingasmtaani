@@ -5,8 +5,12 @@ import {
   TableContainer, TableHead, TableRow, Button, Chip, CircularProgress, Avatar,
   Alert
 } from '@mui/material';
-import { Phone, Person, Storefront, CallEnd } from '@mui/icons-material';
+import { Phone, Person, Storefront, CallEnd, Mic, MicOff } from '@mui/icons-material';
 import { Colors } from '../utils/colors';
+import AgoraRTC from 'agora-rtc-sdk-ng';
+
+// 👈 Initialize the Agora Client once
+const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
 
 export default function AdminCallCenter() {
   const [tabValue, setTabValue] = useState(0);
@@ -15,21 +19,21 @@ export default function AdminCallCenter() {
   const [history, setHistory] = useState([]);
   const [callingId, setCallingId] = useState(null);
   const [callError, setCallError] = useState(null);
-  const [activeCall, setActiveCall] = useState(null); // { userId, callId, name }
+  const [activeCall, setActiveCall] = useState(null);
+  const [isMuted, setIsMuted] = useState(false);
 
-  // 👈 Ringtone Audio Reference
   const ringtoneRef = useRef(null);
+  const localAudioTrackRef = useRef(null);
 
   useEffect(() => {
     fetchData();
-    // Pre-load the ringtone
     ringtoneRef.current = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
     ringtoneRef.current.loop = true;
 
     return () => {
-      if (ringtoneRef.current) {
-        ringtoneRef.current.pause();
-      }
+      if (ringtoneRef.current) ringtoneRef.current.pause();
+      if (localAudioTrackRef.current) localAudioTrackRef.current.close();
+      client.leave();
     };
   }, []);
 
@@ -63,9 +67,9 @@ export default function AdminCallCenter() {
     setCallingId(userId);
     setCallError(null);
     
-    // 👈 Start the beep immediately
+    // 👈 Start the beep
     if (ringtoneRef.current) {
-      ringtoneRef.current.play().catch(e => console.log('Audio blocked by browser:', e));
+      ringtoneRef.current.play().catch(e => console.log('Audio blocked:', e));
     }
 
     try {
@@ -78,13 +82,13 @@ export default function AdminCallCenter() {
       const data = await res.json();
       
       if (data.success) {
+        // 👈 JOIN THE AGORA CHANNEL
+        await client.join(data.app_id, data.channel_name, data.token, data.uid);
+        localAudioTrackRef.current = await AgoraRTC.createMicrophoneAudioTrack();
+        await client.publish([localAudioTrackRef.current]);
+
         setActiveCall({ userId, callId: data.call_id, name: userName });
-        // Stop the beep after 30 seconds (or when you manually end it)
-        setTimeout(() => {
-          if (ringtoneRef.current) ringtoneRef.current.pause();
-          setCallingId(null);
-          setActiveCall(null);
-        }, 30000);
+        setIsMuted(false);
       } else {
         if (ringtoneRef.current) ringtoneRef.current.pause();
         setCallError(data.error);
@@ -99,6 +103,12 @@ export default function AdminCallCenter() {
 
   const handleEndCall = async () => {
     if (ringtoneRef.current) ringtoneRef.current.pause();
+    if (localAudioTrackRef.current) {
+      localAudioTrackRef.current.stop();
+      localAudioTrackRef.current.close();
+    }
+    await client.leave();
+
     if (activeCall) {
       try {
         const token = localStorage.getItem('admin_token') || localStorage.getItem('token');
@@ -110,6 +120,13 @@ export default function AdminCallCenter() {
     }
     setActiveCall(null);
     setCallingId(null);
+  };
+
+  const toggleMute = () => {
+    if (localAudioTrackRef.current) {
+      localAudioTrackRef.current.setEnabled(isMuted);
+      setIsMuted(!isMuted);
+    }
   };
 
   if (loading) {
@@ -126,16 +143,25 @@ export default function AdminCallCenter() {
         </Alert>
       )}
 
-      {/* 👈 ACTIVE CALL BANNER */}
+      {/* 👈 ACTIVE CALL BANNER WITH MUTE */}
       {activeCall && (
         <Paper sx={{ p: 2, mb: 3, bgcolor: '#E8F5E9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Box>
-            <Typography variant="h6" color="success.main">Ringing {activeCall.name}...</Typography>
-            <Typography variant="body2" color="text.secondary">Waiting for them to answer the call.</Typography>
+            <Typography variant="h6" color="success.main">Calling {activeCall.name}...</Typography>
+            <Typography variant="body2" color="text.secondary">You are connected. Speak into your mic.</Typography>
           </Box>
-          <Button variant="contained" color="error" startIcon={<CallEnd />} onClick={handleEndCall}>
-            End Call
-          </Button>
+          <Box display="flex" gap={1}>
+            <Button 
+              variant="outlined" 
+              onClick={toggleMute} 
+              startIcon={isMuted ? <MicOff /> : <Mic />}
+            >
+              {isMuted ? 'Unmute' : 'Mute'}
+            </Button>
+            <Button variant="contained" color="error" startIcon={<CallEnd />} onClick={handleEndCall}>
+              End Call
+            </Button>
+          </Box>
         </Paper>
       )}
 
@@ -144,6 +170,7 @@ export default function AdminCallCenter() {
         <Tab label="Call History" />
       </Tabs>
 
+      {/* TAB 0: DIRECTORY */}
       {tabValue === 0 && (
         <TableContainer component={Paper}>
           <Table>
@@ -189,6 +216,7 @@ export default function AdminCallCenter() {
         </TableContainer>
       )}
 
+      {/* TAB 1: CALL HISTORY */}
       {tabValue === 1 && (
         <TableContainer component={Paper}>
           <Table>
