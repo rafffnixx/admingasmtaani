@@ -21,6 +21,7 @@ export default function AdminCallCenter() {
   const [activeCall, setActiveCall] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
   const [userJoined, setUserJoined] = useState(false);
+  const [pushStatus, setPushStatus] = useState(null);
 
   const ringtoneRef = useRef(null);
   const localAudioTrackRef = useRef(null);
@@ -69,6 +70,7 @@ export default function AdminCallCenter() {
     setCallingId(userId);
     setCallError(null);
     setUserJoined(false);
+    setPushStatus('sending');
     
     if (ringtoneRef.current) {
       ringtoneRef.current.play().catch(e => console.log('Audio blocked:', e));
@@ -91,32 +93,42 @@ export default function AdminCallCenter() {
         setActiveCall({ userId, callId: data.call_id, name: userName });
         setIsMuted(false);
 
-        // Poll for user to answer
+        // Poll for push delivery and user answer
         pollIntervalRef.current = setInterval(async () => {
           try {
-            const checkRes = await fetch(
+            // Check push delivery
+            const pushRes = await fetch(
+              `https://gas-mtaani-backend.onrender.com/api/agora/support-calls/${data.call_id}/push-status`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const pushData = await pushRes.json();
+            setPushStatus(pushData.push_status);
+
+            // Check if user answered
+            const statusRes = await fetch(
               `https://gas-mtaani-backend.onrender.com/api/agora/support-calls/${data.call_id}/channel-status`,
               { headers: { Authorization: `Bearer ${token}` } }
             );
-            const checkData = await checkRes.json();
+            const statusData = await statusRes.json();
             
-            if (checkData.user_joined) {
+            if (statusData.user_joined) {
               setUserJoined(true);
               if (ringtoneRef.current) ringtoneRef.current.pause();
-              console.log('✅ User joined the channel!');
               clearInterval(pollIntervalRef.current);
             }
           } catch (e) {}
-        }, 2000);
+        }, 3000);
       } else {
         if (ringtoneRef.current) ringtoneRef.current.pause();
         setCallError(data.error);
         setCallingId(null);
+        setPushStatus(null);
       }
     } catch (err) {
       if (ringtoneRef.current) ringtoneRef.current.pause();
       setCallError('Error making call. Check your network.');
       setCallingId(null);
+      setPushStatus(null);
     }
   };
 
@@ -141,6 +153,7 @@ export default function AdminCallCenter() {
     setActiveCall(null);
     setCallingId(null);
     setUserJoined(false);
+    setPushStatus(null);
   };
 
   const toggleMute = () => {
@@ -171,7 +184,16 @@ export default function AdminCallCenter() {
               {userJoined ? `Connected to ${activeCall.name}` : `Ringing ${activeCall.name}...`}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {userJoined ? 'Speak into your mic.' : 'Waiting for them to answer...'}
+              {userJoined 
+                ? 'Speak into your mic.' 
+                : pushStatus === 'delivered' 
+                  ? '✅ Push delivered. Waiting for them to answer...'
+                  : pushStatus === 'failed'
+                    ? '❌ Push failed. They may need to reopen the app.'
+                    : pushStatus === 'pending'
+                      ? '⏳ Push is being delivered...'
+                      : '📤 Sending push...'
+              }
             </Typography>
           </Box>
           <Box display="flex" gap={1}>
