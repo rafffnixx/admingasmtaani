@@ -9,7 +9,6 @@ import { Phone, Person, Storefront, CallEnd, Mic, MicOff } from '@mui/icons-mate
 import { Colors } from '../utils/colors';
 import AgoraRTC from 'agora-rtc-sdk-ng';
 
-// 👈 Initialize the Agora Client once
 const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
 
 export default function AdminCallCenter() {
@@ -24,6 +23,7 @@ export default function AdminCallCenter() {
 
   const ringtoneRef = useRef(null);
   const localAudioTrackRef = useRef(null);
+  const pollIntervalRef = useRef(null);
 
   useEffect(() => {
     fetchData();
@@ -33,6 +33,7 @@ export default function AdminCallCenter() {
     return () => {
       if (ringtoneRef.current) ringtoneRef.current.pause();
       if (localAudioTrackRef.current) localAudioTrackRef.current.close();
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       client.leave();
     };
   }, []);
@@ -67,7 +68,6 @@ export default function AdminCallCenter() {
     setCallingId(userId);
     setCallError(null);
     
-    // 👈 Start the beep
     if (ringtoneRef.current) {
       ringtoneRef.current.play().catch(e => console.log('Audio blocked:', e));
     }
@@ -82,13 +82,33 @@ export default function AdminCallCenter() {
       const data = await res.json();
       
       if (data.success) {
-        // 👈 JOIN THE AGORA CHANNEL
+        // Join Agora
         await client.join(data.app_id, data.channel_name, data.token, data.uid);
         localAudioTrackRef.current = await AgoraRTC.createMicrophoneAudioTrack();
         await client.publish([localAudioTrackRef.current]);
 
         setActiveCall({ userId, callId: data.call_id, name: userName });
         setIsMuted(false);
+
+        // Poll for answer
+        pollIntervalRef.current = setInterval(async () => {
+          try {
+            const checkRes = await fetch(
+              `https://gas-mtaani-backend.onrender.com/api/agora/support-calls/${data.call_id}/status`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const checkData = await checkRes.json();
+            
+            if (checkData.status === 'answered') {
+              clearInterval(pollIntervalRef.current);
+              if (ringtoneRef.current) ringtoneRef.current.pause();
+              console.log('✅ User answered!');
+            } else if (checkData.status === 'ended') {
+              clearInterval(pollIntervalRef.current);
+              handleEndCall();
+            }
+          } catch (e) {}
+        }, 2000);
       } else {
         if (ringtoneRef.current) ringtoneRef.current.pause();
         setCallError(data.error);
@@ -103,6 +123,7 @@ export default function AdminCallCenter() {
 
   const handleEndCall = async () => {
     if (ringtoneRef.current) ringtoneRef.current.pause();
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     if (localAudioTrackRef.current) {
       localAudioTrackRef.current.stop();
       localAudioTrackRef.current.close();
@@ -143,7 +164,6 @@ export default function AdminCallCenter() {
         </Alert>
       )}
 
-      {/* 👈 ACTIVE CALL BANNER WITH MUTE */}
       {activeCall && (
         <Paper sx={{ p: 2, mb: 3, bgcolor: '#E8F5E9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Box>
@@ -170,7 +190,6 @@ export default function AdminCallCenter() {
         <Tab label="Call History" />
       </Tabs>
 
-      {/* TAB 0: DIRECTORY */}
       {tabValue === 0 && (
         <TableContainer component={Paper}>
           <Table>
@@ -216,7 +235,6 @@ export default function AdminCallCenter() {
         </TableContainer>
       )}
 
-      {/* TAB 1: CALL HISTORY */}
       {tabValue === 1 && (
         <TableContainer component={Paper}>
           <Table>
