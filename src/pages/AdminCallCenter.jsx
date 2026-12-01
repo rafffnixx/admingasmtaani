@@ -20,6 +20,7 @@ export default function AdminCallCenter() {
   const [callError, setCallError] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
+  const [userJoined, setUserJoined] = useState(false);
 
   const ringtoneRef = useRef(null);
   const localAudioTrackRef = useRef(null);
@@ -67,6 +68,7 @@ export default function AdminCallCenter() {
   const handleCall = async (userId, userName) => {
     setCallingId(userId);
     setCallError(null);
+    setUserJoined(false);
     
     if (ringtoneRef.current) {
       ringtoneRef.current.play().catch(e => console.log('Audio blocked:', e));
@@ -82,7 +84,6 @@ export default function AdminCallCenter() {
       const data = await res.json();
       
       if (data.success) {
-        // Join Agora
         await client.join(data.app_id, data.channel_name, data.token, data.uid);
         localAudioTrackRef.current = await AgoraRTC.createMicrophoneAudioTrack();
         await client.publish([localAudioTrackRef.current]);
@@ -90,22 +91,20 @@ export default function AdminCallCenter() {
         setActiveCall({ userId, callId: data.call_id, name: userName });
         setIsMuted(false);
 
-        // Poll for answer
+        // Poll for user to answer
         pollIntervalRef.current = setInterval(async () => {
           try {
             const checkRes = await fetch(
-              `https://gas-mtaani-backend.onrender.com/api/agora/support-calls/${data.call_id}/status`,
+              `https://gas-mtaani-backend.onrender.com/api/agora/support-calls/${data.call_id}/channel-status`,
               { headers: { Authorization: `Bearer ${token}` } }
             );
             const checkData = await checkRes.json();
             
-            if (checkData.status === 'answered') {
-              clearInterval(pollIntervalRef.current);
+            if (checkData.user_joined) {
+              setUserJoined(true);
               if (ringtoneRef.current) ringtoneRef.current.pause();
-              console.log('✅ User answered!');
-            } else if (checkData.status === 'ended') {
+              console.log('✅ User joined the channel!');
               clearInterval(pollIntervalRef.current);
-              handleEndCall();
             }
           } catch (e) {}
         }, 2000);
@@ -141,6 +140,7 @@ export default function AdminCallCenter() {
     }
     setActiveCall(null);
     setCallingId(null);
+    setUserJoined(false);
   };
 
   const toggleMute = () => {
@@ -165,10 +165,14 @@ export default function AdminCallCenter() {
       )}
 
       {activeCall && (
-        <Paper sx={{ p: 2, mb: 3, bgcolor: '#E8F5E9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Paper sx={{ p: 2, mb: 3, bgcolor: userJoined ? '#E8F5E9' : '#FFF8E1', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Box>
-            <Typography variant="h6" color="success.main">Calling {activeCall.name}...</Typography>
-            <Typography variant="body2" color="text.secondary">You are connected. Speak into your mic.</Typography>
+            <Typography variant="h6" color={userJoined ? 'success.main' : 'warning.main'}>
+              {userJoined ? `Connected to ${activeCall.name}` : `Ringing ${activeCall.name}...`}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {userJoined ? 'Speak into your mic.' : 'Waiting for them to answer...'}
+            </Typography>
           </Box>
           <Box display="flex" gap={1}>
             <Button 
