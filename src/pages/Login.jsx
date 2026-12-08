@@ -102,10 +102,11 @@ export default function Login() {
     <Box
       sx={{
         height: '100vh',
-        width: '100vw',
+        width: '100%', // Changed from 100vw to 100% to remove white side gap
         overflow: 'hidden',
         position: 'relative',
         display: 'flex',
+        bgcolor: ORANGE, // Fallback for any tiny gaps
         '@keyframes floatOrb': {
           '0%, 100%': { transform: 'translate(0, 0) scale(1)' },
           '50%': { transform: 'translate(30px, -20px) scale(1.08)' },
@@ -163,6 +164,7 @@ export default function Login() {
           p: { md: 6, lg: 8 },
           color: '#fff',
           height: '100%',
+          minWidth: 0, // Prevents flexbox from expanding past container
         }}
       >
         {/* Static Top Logo */}
@@ -190,11 +192,11 @@ export default function Login() {
         {/* Middle Content with Character in Background */}
         <Box sx={{ position: 'relative', py: 4, pr: { md: 4, lg: 8 } }}>
           
-          {/* Character GIF moved further right */}
+          {/* Character GIF positioned perfectly behind the text */}
           <Box
             sx={{
               position: 'absolute',
-              left: { md: '65%', lg: '75%' }, // Moved right to sit beside the text safely
+              left: { md: '65%', lg: '75%' },
               top: '45%',
               transform: 'translate(-50%, -50%)',
               width: { md: 260, lg: 340 },
@@ -237,7 +239,8 @@ export default function Login() {
               sx={{
                 fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
                 textShadow: '0 2px 10px rgba(124,45,18,0.2)',
-                fontSize: { md: '3.2rem', lg: '4rem' },
+                // Dynamic font size prevents cutting off on zoomed screens
+                fontSize: { md: 'clamp(2rem, 3.5vw, 3.5rem)' },
               }}
             >
               Run your gas delivery
