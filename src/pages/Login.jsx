@@ -109,7 +109,6 @@ export default function Login() {
           '0%, 100%': { transform: 'translate(0, 0) scale(1)' },
           '50%': { transform: 'translate(30px, -20px) scale(1.08)' },
         },
-        // Form travels from the right edge into the center over 5 seconds
         '@keyframes formFromRight': {
           from: { opacity: 0, transform: 'translateX(100vw)' },
           '30%': { opacity: 1 },
@@ -151,7 +150,7 @@ export default function Login() {
         }} />
       </Box>
 
-      {/* LEFT SIDE: STATIC BRANDING & HOVERING GIF */}
+      {/* LEFT SIDE: BRANDING */}
       <Box
         sx={{
           display: { xs: 'none', md: 'flex' },
@@ -160,11 +159,9 @@ export default function Login() {
           justifyContent: 'space-between',
           position: 'relative',
           zIndex: 1,
-          p: { md: 6, lg: 8 },
+          p: { md: 6, lg: 8 }, // Restored proper padding
           color: '#fff',
           height: '100%',
-          maxWidth: 800,
-          mx: 'auto',
         }}
       >
         {/* Static Top Logo */}
@@ -189,16 +186,16 @@ export default function Login() {
           </Box>
         </Box>
 
-        {/* Middle Content & Hovering Character */}
-        <Box sx={{ py: 2, position: 'relative' }}>
+        {/* Middle Content with Character in Background */}
+        <Box sx={{ position: 'relative', py: 4 }}>
           
-          {/* Character GIF positioned absolutely behind the text */}
+          {/* Character GIF positioned exactly behind the text layout */}
           <Box
             sx={{
               position: 'absolute',
-              left: -40, // Adjusts how far left the character sits
-              top: -60,  // Adjusts how far up it goes
-              width: { md: 200, lg: 260 },
+              left: -60, 
+              top: -80,
+              width: { md: 220, lg: 280 },
               zIndex: 0,
               opacity: 0.9,
               pointerEvents: 'none',
@@ -207,14 +204,13 @@ export default function Login() {
             {charMissing ? (
               <Avatar
                 sx={{
-                  width: { md: 200, lg: 260 },
-                  height: { md: 200, lg: 260 },
+                  width: { md: 220, lg: 280 },
+                  height: { md: 220, lg: 280 },
                   bgcolor: 'rgba(255,255,255,0.15)',
                   color: '#fff',
-                  boxShadow: '0 16px 36px rgba(124,45,18,0.2)',
                 }}
               >
-                <PersonIcon sx={{ fontSize: 110 }} />
+                <PersonIcon sx={{ fontSize: 120 }} />
               </Avatar>
             ) : (
               <Box
@@ -232,13 +228,14 @@ export default function Login() {
             )}
           </Box>
 
-          {/* Text elements sit safely above the GIF with zIndex */}
-          <Box sx={{ position: 'relative', zIndex: 1, pl: { md: 4, lg: 6 } }}>
+          {/* Text elements sit above the GIF */}
+          <Box sx={{ position: 'relative', zIndex: 1 }}>
             <Typography
               variant="h3"
               sx={{
                 fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
                 textShadow: '0 2px 10px rgba(124,45,18,0.2)',
+                maxWidth: 500, // Keeps text from stretching too far
               }}
             >
               Run your gas delivery
@@ -330,7 +327,7 @@ export default function Login() {
             bgcolor: 'rgba(255,255,255,0.97)',
             backdropFilter: 'blur(20px)',
             boxShadow: '0 30px 80px rgba(124,45,18,0.45)',
-            // Border removed as requested
+            // Removed orange border
             animation: `formFromRight 5s ${SMOOTH} 0.5s both`,
             willChange: 'transform, opacity',
             ...REDUCED,
