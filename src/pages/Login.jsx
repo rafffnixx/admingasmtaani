@@ -1,4 +1,3 @@
-// 📁 admin-web/src/pages/Login.jsx
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -22,10 +21,8 @@ const ORANGE_DEEP = '#C2410C';
 const INK = '#0B1220';
 const FIELD_BG = '#F3F4F6';
 
-// Slow, soft ease-out: starts gently, lands without snapping
 const SMOOTH = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
-// Motion is disabled for users who asked their device to reduce it
 const REDUCED = {
   '@media (prefers-reduced-motion: reduce)': {
     animation: 'none !important',
@@ -112,19 +109,11 @@ export default function Login() {
           '0%, 100%': { transform: 'translate(0, 0) scale(1)' },
           '50%': { transform: 'translate(30px, -20px) scale(1.08)' },
         },
-        '@keyframes fadeUp': {
-          from: { opacity: 0, transform: 'translateY(20px)' },
-          to: { opacity: 1, transform: 'translateY(0)' },
-        },
-        // Form travels from the right edge into the center, slowly
+        // Form travels from the right edge into the center over 5 seconds
         '@keyframes formFromRight': {
-          from: { opacity: 0, transform: 'translateX(60vw)' },
+          from: { opacity: 0, transform: 'translateX(100vw)' },
           '30%': { opacity: 1 },
           to: { opacity: 1, transform: 'translateX(0)' },
-        },
-        '@keyframes shine': {
-          '0%': { transform: 'translateX(-120%) skewX(-20deg)' },
-          '100%': { transform: 'translateX(220%) skewX(-20deg)' },
         },
         ...REDUCED,
       }}
@@ -162,7 +151,7 @@ export default function Login() {
         }} />
       </Box>
 
-      {/* LEFT SIDE: BRANDING, with the dancing character beside the words */}
+      {/* LEFT SIDE: STATIC BRANDING & HOVERING GIF */}
       <Box
         sx={{
           display: { xs: 'none', md: 'flex' },
@@ -178,8 +167,8 @@ export default function Login() {
           mx: 'auto',
         }}
       >
-        {/* Top logo */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, animation: `fadeUp 1s ${SMOOTH} 0.1s both`, ...REDUCED }}>
+        {/* Static Top Logo */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Box
             component="img"
             src="/branding/logo-mark.png"
@@ -200,27 +189,32 @@ export default function Login() {
           </Box>
         </Box>
 
-        {/* Middle: character beside the headline */}
-        <Box sx={{ py: 2, display: 'flex', alignItems: 'center', gap: 3 }}>
+        {/* Middle Content & Hovering Character */}
+        <Box sx={{ py: 2, position: 'relative' }}>
+          
+          {/* Character GIF positioned absolutely behind the text */}
           <Box
             sx={{
-              flex: '0 0 auto',
-              width: { md: 160, lg: 200 },
-              animation: `fadeUp 1s ${SMOOTH} 0.25s both`,
-              ...REDUCED,
+              position: 'absolute',
+              left: -40, // Adjusts how far left the character sits
+              top: -60,  // Adjusts how far up it goes
+              width: { md: 200, lg: 260 },
+              zIndex: 0,
+              opacity: 0.9,
+              pointerEvents: 'none',
             }}
           >
             {charMissing ? (
               <Avatar
                 sx={{
-                  width: { md: 160, lg: 200 },
-                  height: { md: 160, lg: 200 },
-                  bgcolor: '#fff',
-                  color: ORANGE_DARK,
-                  boxShadow: '0 16px 36px rgba(124,45,18,0.35)',
+                  width: { md: 200, lg: 260 },
+                  height: { md: 200, lg: 260 },
+                  bgcolor: 'rgba(255,255,255,0.15)',
+                  color: '#fff',
+                  boxShadow: '0 16px 36px rgba(124,45,18,0.2)',
                 }}
               >
-                <PersonIcon sx={{ fontSize: { md: 90, lg: 110 } }} />
+                <PersonIcon sx={{ fontSize: 110 }} />
               </Avatar>
             ) : (
               <Box
@@ -238,13 +232,13 @@ export default function Login() {
             )}
           </Box>
 
-          <Box sx={{ flex: 1 }}>
+          {/* Text elements sit safely above the GIF with zIndex */}
+          <Box sx={{ position: 'relative', zIndex: 1, pl: { md: 4, lg: 6 } }}>
             <Typography
               variant="h3"
               sx={{
                 fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
-                animation: `fadeUp 1s ${SMOOTH} 0.4s both`,
-                ...REDUCED,
+                textShadow: '0 2px 10px rgba(124,45,18,0.2)',
               }}
             >
               Run your gas delivery
@@ -259,27 +253,22 @@ export default function Login() {
               variant="body1"
               sx={{
                 opacity: 0.92, maxWidth: 480, mb: 4, fontSize: 16, lineHeight: 1.6,
-                animation: `fadeUp 1s ${SMOOTH} 0.55s both`,
-                ...REDUCED,
+                textShadow: '0 1px 4px rgba(124,45,18,0.2)',
               }}
             >
               Manage customers, agents, orders, inventory and support, all from one dashboard built for Kenya's gas market.
             </Typography>
 
             <Stack spacing={2}>
-              {features.map((f, i) => (
+              {features.map((f) => (
                 <Box
                   key={f.title}
-                  sx={{
-                    display: 'flex', alignItems: 'center', gap: 2,
-                    animation: `fadeUp 0.9s ${SMOOTH} ${0.7 + i * 0.15}s both`,
-                    ...REDUCED,
-                  }}
+                  sx={{ display: 'flex', alignItems: 'center', gap: 2 }}
                 >
                   <Avatar sx={{ bgcolor: '#fff', color: ORANGE_DARK, width: 40, height: 40, boxShadow: '0 6px 18px rgba(124,45,18,0.3)' }}>
                     {React.cloneElement(f.icon, { sx: { fontSize: 20 } })}
                   </Avatar>
-                  <Typography variant="body1" sx={{ fontWeight: 700, fontSize: 15 }}>
+                  <Typography variant="body1" sx={{ fontWeight: 700, fontSize: 15, textShadow: '0 1px 4px rgba(124,45,18,0.2)' }}>
                     {f.title}
                   </Typography>
                 </Box>
@@ -288,10 +277,10 @@ export default function Login() {
           </Box>
         </Box>
 
-        {/* Bottom screenshots */}
+        {/* Static Bottom Screenshots */}
         <Box>
           <Box sx={{ display: 'flex', gap: 2.5, alignItems: 'flex-end', flexWrap: 'wrap', mb: 4 }}>
-            {screenshots.map((s, i) => (
+            {screenshots.map((s) => (
               <Box
                 key={s.src}
                 component="img"
@@ -304,10 +293,8 @@ export default function Login() {
                   border: '3px solid rgba(255,255,255,0.95)',
                   boxShadow: '0 14px 34px rgba(124,45,18,0.4)',
                   transform: `rotate(${s.rotate}deg)`,
-                  animation: `fadeUp 1s ${SMOOTH} ${1 + i * 0.15}s both`,
                   transition: `transform 0.5s ${SMOOTH}`,
                   '&:hover': { transform: 'rotate(0deg) scale(1.08) translateY(-4px)', zIndex: 10 },
-                  ...REDUCED,
                 }}
               />
             ))}
@@ -319,7 +306,7 @@ export default function Login() {
         </Box>
       </Box>
 
-      {/* FORM: slides from the right into the center, slowly */}
+      {/* FORM: Slides from the right into the center over 5s */}
       <Box
         sx={{
           flex: { xs: '1 1 100%', md: '1 1 45%' },
@@ -343,13 +330,13 @@ export default function Login() {
             bgcolor: 'rgba(255,255,255,0.97)',
             backdropFilter: 'blur(20px)',
             boxShadow: '0 30px 80px rgba(124,45,18,0.45)',
-            borderTop: `6px solid ${ORANGE}`,
-            animation: `formFromRight 1.8s ${SMOOTH} 0.5s both`,
+            // Border removed as requested
+            animation: `formFromRight 5s ${SMOOTH} 0.5s both`,
             willChange: 'transform, opacity',
             ...REDUCED,
           }}
         >
-          {/* Mobile logo (left panel is hidden on small screens) */}
+          {/* Mobile logo */}
           <Box sx={{ display: { xs: 'flex', md: 'none' }, justifyContent: 'center', mb: 3, alignItems: 'center', gap: 1.5 }}>
             <Box
               component="img"
