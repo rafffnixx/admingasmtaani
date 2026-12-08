@@ -1,324 +1,356 @@
-import React, { useState, useEffect } from 'react';
+// 📁 admin-web/src/pages/LiveDashboard.jsx
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Box,
-  Typography,
-  Paper,
-  Grid,
-  Card,
-  CardContent,
-  Avatar,
-  LinearProgress,
-  Chip,
-  IconButton,
-  Tooltip,
-  Badge,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemAvatar,
-  Divider,
-  CircularProgress,
+  Box, Typography, Paper, Grid, Card, CardContent, Avatar, LinearProgress,
+  Chip, IconButton, Badge, List, ListItem, ListItemText, ListItemAvatar,
+  Divider, CircularProgress, Tooltip, Skeleton, Alert, Button,
 } from '@mui/material';
 import {
-  FiberManualRecord,
-  Refresh,
-  LocationOn,
-  TrendingUp,
-  TrendingDown,
-  People,
-  Store,
-  ShoppingCart,
-  AttachMoney,
-  NotificationsActive,
-  CheckCircle,
-  Schedule,
-  PersonAdd,
+  FiberManualRecord, Refresh, LocationOn, TrendingUp, People, Store,
+  ShoppingCart, AttachMoney, NotificationsActive, CheckCircle, Schedule,
+  PersonAdd, Inbox,
 } from '@mui/icons-material';
 import { Colors } from '../utils/colors';
 import { adminAPI } from '../services/api';
 
+const REFRESH_MS = 30000;
+const DAILY_TARGET = 50000; // adjust here or read from /admin/settings
+
+const money = (v) => `KES ${Math.round(Number(v) || 0).toLocaleString()}`;
+const timeAgo = (value) => {
+  const s = (Date.now() - new Date(value).getTime()) / 1000;
+  if (!isFinite(s)) return '–';
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return `${d}d ago`;
+};
+
+const ORDER_STATUS = {
+  pending:          { label: 'Pending',          color: '#B45309', bg: '#FEF3C7', icon: <Schedule /> },
+  assigned:         { label: 'Assigned',         color: '#1D4ED8', bg: '#DBEAFE', icon: <TrendingUp /> },
+  accepted:         { label: 'Accepted',         color: '#4338CA', bg: '#E0E7FF', icon: <TrendingUp /> },
+  out_for_delivery: { label: 'Out for delivery', color: '#0F766E', bg: '#CCFBF1', icon: <TrendingUp /> },
+  delivered:        { label: 'Delivered',        color: '#15803D', bg: '#DCFCE7', icon: <CheckCircle /> },
+  confirmed:        { label: 'Confirmed',        color: '#166534', bg: '#BBF7D0', icon: <CheckCircle /> },
+  cancelled:        { label: 'Cancelled',        color: '#B91C1C', bg: '#FEE2E2', icon: <Schedule /> },
+};
+
+function StatCard({ label, value, icon, color, bg }) {
+  return (
+    <Card>
+      <CardContent>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box>
+            <Typography variant="body2" color="text.secondary">{label}</Typography>
+            <Typography variant="h4" sx={{ fontWeight: 'bold', color }}>{value}</Typography>
+          </Box>
+          <Avatar sx={{ bgcolor: bg }}>
+            <Box sx={{ color }}>{icon}</Box>
+          </Avatar>
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
+
+function EmptyList({ text }) {
+  return (
+    <Box sx={{ py: 4, textAlign: 'center' }}>
+      <Inbox sx={{ fontSize: 32, color: Colors.gray?.[300] }} />
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{text}</Typography>
+    </Box>
+  );
+}
+
 export default function LiveDashboard() {
   const [loading, setLoading] = useState(true);
-  const [liveData, setLiveData] = useState({
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [data, setData] = useState({
+    stats: { onlineAgents: 0, activeUsers: 0, pendingOrders: 0, todayOrders: 0, todayRevenue: 0 },
     liveOrders: [],
     activeAgents: [],
     recentSignups: [],
-    revenue: { today: 0, target: 50000, progress: 0 },
-    stats: {
-      onlineAgents: 0,
-      activeUsers: 0,
-      pendingOrders: 0,
-      todayOrders: 0,
-    },
   });
+  const alive = useRef(true);
 
-  useEffect(() => {
-    fetchLiveData();
-    const interval = setInterval(fetchLiveData, 30000); // Update every 30 seconds
-    return () => clearInterval(interval);
+  const fetchLiveData = useCallback(async (silent = false) => {
+    silent ? setRefreshing(true) : setLoading(true);
+    setError(null);
+    try {
+      const res = await adminAPI.getLiveStats();
+      if (!alive.current) return;
+      const payload = res?.data || {};
+      setData({
+        stats: payload.stats || { onlineAgents: 0, activeUsers: 0, pendingOrders: 0, todayOrders: 0, todayRevenue: 0 },
+        liveOrders: payload.liveOrders || [],
+        activeAgents: payload.activeAgents || [],
+        recentSignups: payload.recentSignups || [],
+      });
+      setLastUpdated(new Date());
+    } catch (err) {
+      console.error('Live dashboard fetch error:', err);
+      if (alive.current) setError('Could not fetch live data. Retrying in 30s.');
+    } finally {
+      if (alive.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
   }, []);
 
-  const fetchLiveData = async () => {
-    try {
-      // Simulate real-time data
-      setLiveData({
-        liveOrders: [
-          { id: 1, customer: 'John Doe', amount: 1200, status: 'pending', time: '2 min ago' },
-          { id: 2, customer: 'Jane Smith', amount: 2200, status: 'assigned', time: '5 min ago' },
-          { id: 3, customer: 'Peter Kariuki', amount: 1150, status: 'delivered', time: '12 min ago' },
-        ],
-        activeAgents: [
-          { name: 'Progas Shop', status: 'online', location: 'Westlands', orders: 3 },
-          { name: 'Total Gas', status: 'online', location: 'Kilimani', orders: 2 },
-          { name: 'Gas Express', status: 'offline', location: 'CBD', orders: 0 },
-        ],
-        recentSignups: [
-          { name: 'Grace Muthoni', time: '5 min ago', type: 'customer' },
-          { name: 'David Ochieng', time: '15 min ago', type: 'agent' },
-          { name: 'Sarah Wanjiru', time: '32 min ago', type: 'customer' },
-        ],
-        revenue: { today: 34200, target: 50000, progress: 68 },
-        stats: {
-          onlineAgents: 2,
-          activeUsers: 45,
-          pendingOrders: 8,
-          todayOrders: 23,
-        },
-      });
-    } catch (error) {
-      console.error('Error fetching live data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    alive.current = true;
+    fetchLiveData();
+    const interval = setInterval(() => fetchLiveData(true), REFRESH_MS);
+    return () => {
+      alive.current = false;
+      clearInterval(interval);
+    };
+  }, [fetchLiveData]);
+
+  const progress = Math.min(100, Math.round((Number(data.stats.todayRevenue) || 0) / DAILY_TARGET * 100));
 
   if (loading) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress sx={{ color: Colors.primary }} />
+      <Box>
+        <Skeleton variant="text" width={260} height={48} />
+        <Grid container spacing={3} sx={{ my: 2 }}>
+          {[0, 1, 2, 3].map((i) => (
+            <Grid item xs={12} sm={6} md={3} key={i}>
+              <Skeleton variant="rounded" height={104} />
+            </Grid>
+          ))}
+        </Grid>
+        <Grid container spacing={3}>
+          {[0, 1, 2, 3].map((i) => (
+            <Grid item xs={12} md={6} key={i}>
+              <Skeleton variant="rounded" height={260} />
+            </Grid>
+          ))}
+        </Grid>
       </Box>
     );
   }
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
-        <Typography variant="h4" sx={{ fontWeight: 'bold' }}>
-          Live Dashboard
-        </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Chip
-            icon={<FiberManualRecord sx={{ color: Colors.success, fontSize: 12 }} />}
-            label="Live"
-            color="success"
-            size="small"
-          />
-          <IconButton onClick={fetchLiveData}>
-            <Refresh />
-          </IconButton>
+      {/* Header */}
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+        <Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Typography variant="h4" sx={{ fontWeight: 'bold' }}>Live Dashboard</Typography>
+            <Chip
+              icon={<FiberManualRecord sx={{ fontSize: 12, color: '#fff' }} />}
+              label={error ? 'Offline' : 'Live'}
+              color={error ? 'default' : 'success'}
+              size="small"
+              sx={{ fontWeight: 600 }}
+            />
+          </Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {lastUpdated
+              ? `Updated ${timeAgo(lastUpdated)} · refreshes every 30s`
+              : 'Fetching live data…'}
+          </Typography>
         </Box>
+        <Tooltip title="Refresh now">
+          <span>
+            <IconButton onClick={() => fetchLiveData(true)} disabled={refreshing}>
+              {refreshing ? <CircularProgress size={20} /> : <Refresh />}
+            </IconButton>
+          </span>
+        </Tooltip>
       </Box>
 
-      {/* Quick Stats */}
-      <Grid container spacing={3} sx={{ mb: 4 }}>
+      {error && (
+        <Alert severity="error" sx={{ mb: 3 }} action={
+          <Button color="inherit" size="small" onClick={() => fetchLiveData()}>Retry</Button>
+        }>
+          {error}
+        </Alert>
+      )}
+
+      {/* Quick stats */}
+      <Grid container spacing={3} sx={{ mb: 3 }}>
         <Grid item xs={12} sm={6} md={3}>
-          <Card>
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary">Online Agents</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.success }}>
-                    {liveData.stats.onlineAgents}
-                  </Typography>
-                </Box>
-                <Avatar sx={{ bgcolor: Colors.primaryBg }}>
-                  <Store sx={{ color: Colors.primary }} />
-                </Avatar>
-              </Box>
-            </CardContent>
-          </Card>
+          <StatCard label="Online Agents" value={data.stats.onlineAgents}
+            icon={<Store />} color="#16A34A" bg="#DCFCE7" />
         </Grid>
         <Grid item xs={12} sm={6} md={3}>
-          <Card>
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary">Active Users</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.info }}>
-                    {liveData.stats.activeUsers}
-                  </Typography>
-                </Box>
-                <Avatar sx={{ bgcolor: '#EFF6FF' }}>
-                  <People sx={{ color: Colors.info }} />
-                </Avatar>
-              </Box>
-            </CardContent>
-          </Card>
+          <StatCard label="Active Users Today" value={data.stats.activeUsers}
+            icon={<People />} color="#2563EB" bg="#DBEAFE" />
         </Grid>
         <Grid item xs={12} sm={6} md={3}>
-          <Card>
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary">Pending Orders</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.warning }}>
-                    {liveData.stats.pendingOrders}
-                  </Typography>
-                </Box>
-                <Avatar sx={{ bgcolor: '#FFFBEB' }}>
-                  <ShoppingCart sx={{ color: Colors.warning }} />
-                </Avatar>
-              </Box>
-            </CardContent>
-          </Card>
+          <StatCard label="Pending Orders" value={data.stats.pendingOrders}
+            icon={<ShoppingCart />} color="#D97706" bg="#FEF3C7" />
         </Grid>
         <Grid item xs={12} sm={6} md={3}>
-          <Card>
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary">Today's Orders</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.primary }}>
-                    {liveData.stats.todayOrders}
-                  </Typography>
-                </Box>
-                <Avatar sx={{ bgcolor: Colors.primaryBg }}>
-                  <TrendingUp sx={{ color: Colors.primary }} />
-                </Avatar>
-              </Box>
-            </CardContent>
-          </Card>
+          <StatCard label="Today's Orders" value={data.stats.todayOrders}
+            icon={<TrendingUp />} color={Colors.primary} bg={Colors.primaryBg || '#EFF6FF'} />
         </Grid>
       </Grid>
 
       <Grid container spacing={3}>
-        {/* Live Orders Feed */}
+        {/* Live orders */}
         <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 2 }}>
+          <Paper sx={{ p: 2, height: '100%' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 1 }}>
               <NotificationsActive sx={{ color: Colors.primary }} />
-              Live Orders Feed
+              Latest Orders
             </Typography>
-            <List>
-              {liveData.liveOrders.map((order, index) => (
-                <React.Fragment key={order.id}>
-                  <ListItem alignItems="flex-start">
-                    <ListItemAvatar>
-                      <Avatar sx={{ bgcolor: order.status === 'pending' ? Colors.warning : order.status === 'assigned' ? Colors.info : Colors.success }}>
-                        {order.status === 'pending' ? <Schedule /> : order.status === 'assigned' ? <TrendingUp /> : <CheckCircle />}
-                      </Avatar>
-                    </ListItemAvatar>
-                    <ListItemText
-                      primary={
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <Typography variant="body2" fontWeight={500}>{order.customer}</Typography>
-                          <Typography variant="body2" fontWeight={500} sx={{ color: Colors.primary }}>
-                            KES {order.amount}
-                          </Typography>
-                        </Box>
-                      }
-                      secondary={
-                        <Box>
-                          <Chip label={order.status} size="small" color={order.status === 'pending' ? 'warning' : order.status === 'assigned' ? 'info' : 'success'} />
-                          <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                            {order.time}
-                          </Typography>
-                        </Box>
-                      }
-                    />
-                  </ListItem>
-                  {index < liveData.liveOrders.length - 1 && <Divider variant="inset" component="li" />}
-                </React.Fragment>
-              ))}
-            </List>
+            {data.liveOrders.length === 0 ? (
+              <EmptyList text="No orders yet" />
+            ) : (
+              <List disablePadding>
+                {data.liveOrders.map((order, index) => {
+                  const s = ORDER_STATUS[order.status] || { label: order.status, color: '#374151', bg: '#F3F4F6', icon: <Schedule /> };
+                  return (
+                    <React.Fragment key={order.id}>
+                      <ListItem alignItems="flex-start" sx={{ px: 0 }}>
+                        <ListItemAvatar>
+                          <Avatar sx={{ bgcolor: s.bg, color: s.color }}>{s.icon}</Avatar>
+                        </ListItemAvatar>
+                        <ListItemText
+                          primary={
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                              <Typography variant="body2" fontWeight={600} noWrap>
+                                {order.customer_name || 'Customer'}
+                              </Typography>
+                              <Typography variant="body2" fontWeight={600} sx={{ color: Colors.primary }}>
+                                {money(order.total_amount)}
+                              </Typography>
+                            </Box>
+                          }
+                          secondary={
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+                              <Chip label={s.label} size="small"
+                                sx={{ bgcolor: s.bg, color: s.color, fontWeight: 600, borderRadius: 1.5 }} />
+                              <Typography variant="caption" color="text.secondary">
+                                {order.order_number || `#${order.id}`} · {timeAgo(order.created_at)}
+                              </Typography>
+                            </Box>
+                          }
+                        />
+                      </ListItem>
+                      {index < data.liveOrders.length - 1 && <Divider component="li" />}
+                    </React.Fragment>
+                  );
+                })}
+              </List>
+            )}
           </Paper>
         </Grid>
 
-        {/* Active Agents */}
+        {/* Active agents */}
         <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 2 }}>
+          <Paper sx={{ p: 2, height: '100%' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 1 }}>
               <Store sx={{ color: Colors.primary }} />
-              Active Agents
+              Online Agents
             </Typography>
-            {liveData.activeAgents.map((agent, index) => (
-              <Box key={index} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1, borderBottom: index < liveData.activeAgents.length - 1 ? `1px solid ${Colors.gray[200]}` : 'none' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Avatar sx={{ bgcolor: agent.status === 'online' ? Colors.success : Colors.gray[400], width: 32, height: 32 }}>
-                    <Store sx={{ fontSize: 16 }} />
-                  </Avatar>
-                  <Box>
-                    <Typography variant="body2" fontWeight={500}>{agent.name}</Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                      <LocationOn sx={{ fontSize: 12 }} />
-                      {agent.location}
-                    </Typography>
+            {data.activeAgents.length === 0 ? (
+              <EmptyList text="No agents online right now" />
+            ) : (
+              data.activeAgents.map((agent, index) => (
+                <Box key={agent.id || index} sx={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  py: 1, borderBottom: index < data.activeAgents.length - 1 ? `1px solid ${Colors.gray?.[200] || '#EEE'}` : 'none',
+                }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+                    <Badge overlap="circular" variant="dot"
+                      color="success" anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
+                      <Avatar sx={{ bgcolor: Colors.primary, width: 34, height: 34 }}>
+                        <Store sx={{ fontSize: 16 }} />
+                      </Avatar>
+                    </Badge>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" fontWeight={600} noWrap>
+                        {agent.business_name || agent.full_name || 'Agent'}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" noWrap>
+                        {agent.phone_number || '—'}
+                      </Typography>
+                    </Box>
                   </Box>
+                  <Chip label="Online" size="small" color="success" />
                 </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Chip label={`${agent.orders} orders`} size="small" color={agent.orders > 0 ? 'primary' : 'default'} />
-                  <Chip
-                    label={agent.status}
-                    size="small"
-                    color={agent.status === 'online' ? 'success' : 'default'}
-                  />
-                </Box>
-              </Box>
-            ))}
+              ))
+            )}
           </Paper>
         </Grid>
 
-        {/* Recent Signups */}
+        {/* Recent signups */}
         <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 2 }}>
+          <Paper sx={{ p: 2, height: '100%' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 1 }}>
               <PersonAdd sx={{ color: Colors.primary }} />
               Recent Signups
             </Typography>
-            {liveData.recentSignups.map((signup, index) => (
-              <Box key={index} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1, borderBottom: index < liveData.recentSignups.length - 1 ? `1px solid ${Colors.gray[200]}` : 'none' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Avatar sx={{ bgcolor: signup.type === 'agent' ? Colors.primary : Colors.info, width: 32, height: 32 }}>
-                    {signup.type === 'agent' ? <Store sx={{ fontSize: 16 }} /> : <People sx={{ fontSize: 16 }} />}
-                  </Avatar>
-                  <Box>
-                    <Typography variant="body2" fontWeight={500}>{signup.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {signup.type === 'agent' ? 'New Agent' : 'New Customer'}
-                    </Typography>
+            {data.recentSignups.length === 0 ? (
+              <EmptyList text="No signups yet" />
+            ) : (
+              data.recentSignups.map((s, index) => (
+                <Box key={s.id || index} sx={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  py: 1, borderBottom: index < data.recentSignups.length - 1 ? `1px solid ${Colors.gray?.[200] || '#EEE'}` : 'none',
+                }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    <Avatar sx={{ bgcolor: s.user_type === 'agent' ? Colors.primary : '#2563EB', width: 32, height: 32 }}>
+                      {s.user_type === 'agent'
+                        ? <Store sx={{ fontSize: 16 }} />
+                        : <People sx={{ fontSize: 16 }} />}
+                    </Avatar>
+                    <Box>
+                      <Typography variant="body2" fontWeight={600}>{s.full_name || 'New user'}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {s.user_type === 'agent' ? 'New Agent' : 'New Customer'}
+                        {s.phone_number ? ` · ${s.phone_number}` : ''}
+                      </Typography>
+                    </Box>
                   </Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {timeAgo(s.created_at)}
+                  </Typography>
                 </Box>
-                <Typography variant="caption" color="text.secondary">{signup.time}</Typography>
-              </Box>
-            ))}
+              ))
+            )}
           </Paper>
         </Grid>
 
-        {/* Revenue Progress */}
+        {/* Daily revenue */}
         <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 2 }}>
+          <Paper sx={{ p: 2, height: '100%' }}>
             <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 1 }}>
               <AttachMoney sx={{ color: Colors.primary }} />
-              Daily Revenue Progress
+              Today's Revenue
             </Typography>
             <Box sx={{ textAlign: 'center', mb: 2 }}>
               <Typography variant="h3" sx={{ color: Colors.primary, fontWeight: 'bold' }}>
-                KES {liveData.revenue.today.toLocaleString()}
+                {money(data.stats.todayRevenue)}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Target: KES {liveData.revenue.target.toLocaleString()}
+                Target: {money(DAILY_TARGET)}
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <LinearProgress
-                variant="determinate"
-                value={liveData.revenue.progress}
-                sx={{ flex: 1, height: 10, borderRadius: 5 }}
-              />
-              <Typography variant="body2" fontWeight="bold" sx={{ color: liveData.revenue.progress >= 100 ? Colors.success : Colors.primary }}>
-                {liveData.revenue.progress}%
+              <LinearProgress variant="determinate" value={progress}
+                sx={{ flex: 1, height: 10, borderRadius: 5 }} />
+              <Typography variant="body2" fontWeight="bold"
+                sx={{ color: progress >= 100 ? '#16A34A' : Colors.primary }}>
+                {progress}%
               </Typography>
             </Box>
+            {progress < 100 && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                {money(Math.max(0, DAILY_TARGET - (Number(data.stats.todayRevenue) || 0)))} to reach target
+              </Typography>
+            )}
           </Paper>
         </Grid>
       </Grid>
