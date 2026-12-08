@@ -163,7 +163,6 @@ export default function Login() {
           p: { md: 6, lg: 8 },
           color: '#fff',
           height: '100%',
-          // Removed maxWidth so it can use all available space
         }}
       >
         {/* Static Top Logo */}
@@ -191,24 +190,24 @@ export default function Login() {
         {/* Middle Content with Character in Background */}
         <Box sx={{ position: 'relative', py: 4, pr: { md: 4, lg: 8 } }}>
           
-          {/* Character GIF positioned perfectly behind the text */}
+          {/* Character GIF moved further right */}
           <Box
             sx={{
               position: 'absolute',
-              left: { md: '20%', lg: '40%' },
-              top: '40%',
+              left: { md: '65%', lg: '75%' }, // Moved right to sit beside the text safely
+              top: '45%',
               transform: 'translate(-50%, -50%)',
-              width: { md: 280, lg: 360 },
+              width: { md: 260, lg: 340 },
               zIndex: 0,
-              opacity: 0.9,
+              opacity: 0.95,
               pointerEvents: 'none',
             }}
           >
             {charMissing ? (
               <Avatar
                 sx={{
-                  width: { md: 280, lg: 360 },
-                  height: { md: 280, lg: 360 },
+                  width: { md: 260, lg: 340 },
+                  height: { md: 260, lg: 340 },
                   bgcolor: 'rgba(255,255,255,0.15)',
                   color: '#fff',
                 }}
@@ -238,8 +237,7 @@ export default function Login() {
               sx={{
                 fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
                 textShadow: '0 2px 10px rgba(124,45,18,0.2)',
-                fontSize: { md: '3.2rem', lg: '4rem' }, // Scaled properly
-                // NO maxWidth here so words don't break unexpectedly
+                fontSize: { md: '3.2rem', lg: '4rem' },
               }}
             >
               Run your gas delivery
@@ -310,7 +308,7 @@ export default function Login() {
       {/* FORM: Slides from the right into the center over 5s */}
       <Box
         sx={{
-          flex: { xs: '1 1 100%', md: '0 0 45%' }, // Locked to 45% so it doesn't squeeze the left side
+          flex: { xs: '1 1 100%', md: '0 0 45%' },
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
