@@ -1,5 +1,3 @@
-// 📁 admin-web/src/pages/Login.jsx
-
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -10,7 +8,7 @@ import {
   LockOutlined as LockOutlinedIcon,
   Visibility as VisibilityIcon,
   VisibilityOff as VisibilityOffIcon,
-  TruckOutlined as TruckIcon,
+  LocalShipping as TruckIcon,
   Verified as VerifiedIcon,
   Bolt as BoltIcon,
 } from '@mui/icons-material';
@@ -32,12 +30,13 @@ export default function Login() {
     try {
       const response = await adminAuthAPI.login(form);
       const token = response.data?.token ?? response.data?.data?.token;
-      const user  = response.data?.user  ?? response.data?.data?.user;
+      const user = response.data?.user ?? response.data?.data?.user;
 
       if (!token || !user) {
         setError('Invalid response from server. Missing token or user.');
         return;
       }
+
       if (user.user_type !== 'admin') {
         setError('This account does not have admin access.');
         return;
@@ -66,9 +65,6 @@ export default function Login() {
         bgcolor: Colors.gray?.[50] || '#fafafa',
       }}
     >
-      {/* ============================================================ */}
-      {/* LEFT PANEL — BRANDING + SCREENSHOT                           */}
-      {/* ============================================================ */}
       <Box
         sx={{
           display: { xs: 'none', md: 'flex' },
@@ -82,7 +78,6 @@ export default function Login() {
           p: { md: 5, lg: 7 },
         }}
       >
-        {/* Subtle background image — feature-graphic at low opacity */}
         <Box
           component="img"
           src="/marketing/feature-graphic.png"
@@ -97,7 +92,6 @@ export default function Login() {
           }}
         />
 
-        {/* Decorative circles */}
         <Box sx={{
           position: 'absolute', top: -140, right: -140,
           width: 400, height: 400, borderRadius: '50%',
@@ -109,7 +103,6 @@ export default function Login() {
           background: 'rgba(255,255,255,0.04)', zIndex: 0,
         }} />
 
-        {/* Top: wordmark (white) */}
         <Box sx={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 2 }}>
           <Box
             component="img"
@@ -138,7 +131,6 @@ export default function Login() {
           />
         </Box>
 
-        {/* Middle: headline + screenshot mockup */}
         <Box sx={{ position: 'relative', zIndex: 1, my: 'auto', py: 3 }}>
           <Typography
             variant="h3"
@@ -152,12 +144,11 @@ export default function Login() {
             Manage customers, agents, orders, inventory and support — all from one dashboard built for Kenya's gas market.
           </Typography>
 
-          {/* Feature bullets */}
           <Stack spacing={1.5} sx={{ mb: 4 }}>
             {[
-              { icon: <TruckIcon />,     title: 'Live order tracking' },
-              { icon: <BoltIcon />,      title: 'Instant inventory sync' },
-              { icon: <VerifiedIcon />,  title: 'Verified agent network' },
+              { icon: <TruckIcon />, title: 'Live order tracking' },
+              { icon: <BoltIcon />, title: 'Instant inventory sync' },
+              { icon: <VerifiedIcon />, title: 'Verified agent network' },
             ].map((f) => (
               <Box key={f.title} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 <Avatar sx={{ bgcolor: 'rgba(255,255,255,0.15)', width: 32, height: 32 }}>
@@ -170,7 +161,6 @@ export default function Login() {
             ))}
           </Stack>
 
-          {/* App screenshot preview — floating phone style */}
           <Box
             sx={{
               mt: 3,
@@ -181,9 +171,9 @@ export default function Login() {
             }}
           >
             {[
-              { src: '/screenshots/01-home.png',     rotate: -4, delay: 0 },
-              { src: '/screenshots/03-tracking.png', rotate: 0,  delay: 0.1 },
-              { src: '/screenshots/04-orders.png',   rotate: 4,  delay: 0.2 },
+              { src: '/screenshots/01-home.png', rotate: -4 },
+              { src: '/screenshots/03-tracking.png', rotate: 0 },
+              { src: '/screenshots/04-orders.png', rotate: 4 },
             ].map((s, i) => (
               <Box
                 key={i}
@@ -199,7 +189,7 @@ export default function Login() {
                   transform: `rotate(${s.rotate}deg)`,
                   transition: 'transform 0.3s ease',
                   '&:hover': {
-                    transform: `rotate(0deg) scale(1.05)`,
+                    transform: 'rotate(0deg) scale(1.05)',
                   },
                 }}
               />
@@ -207,7 +197,6 @@ export default function Login() {
           </Box>
         </Box>
 
-        {/* Footer */}
         <Box sx={{ position: 'relative', zIndex: 1 }}>
           <Divider sx={{ borderColor: 'rgba(255,255,255,0.15)', mb: 2 }} />
           <Typography variant="caption" sx={{ opacity: 0.6 }}>
@@ -216,9 +205,6 @@ export default function Login() {
         </Box>
       </Box>
 
-      {/* ============================================================ */}
-      {/* RIGHT PANEL — FORM                                           */}
-      {/* ============================================================ */}
       <Box
         sx={{
           flex: '1 1 45%',
@@ -241,7 +227,6 @@ export default function Login() {
             boxShadow: Colors.shadow?.lg || '0 8px 32px rgba(0,0,0,0.08)',
           }}
         >
-          {/* Logo — mobile only (desktop shows on left panel) */}
           <Box
             sx={{
               display: { xs: 'flex', md: 'none' },
@@ -267,7 +252,6 @@ export default function Login() {
             />
           </Box>
 
-          {/* Lock avatar */}
           <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
             <Avatar
               sx={{
