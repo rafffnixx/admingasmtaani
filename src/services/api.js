@@ -79,6 +79,8 @@ export const adminAPI = {
   getDashboardStats: () => api.get('/admin/dashboard/stats'),
   getRevenueData: () => api.get('/admin/dashboard/revenue'),
   getRecentOrders: () => api.get('/admin/dashboard/recent-orders'),
+  getLiveStats: () => api.get('/admin/live/stats'),          // 👈 ADD THIS LINE
+
 
   // ── CUSTOMERS ────────────────────────────────
   getCustomers: () => api.get('/admin/customers'),
