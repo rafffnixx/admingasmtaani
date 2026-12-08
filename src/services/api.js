@@ -79,8 +79,7 @@ export const adminAPI = {
   getDashboardStats: () => api.get('/admin/dashboard/stats'),
   getRevenueData: () => api.get('/admin/dashboard/revenue'),
   getRecentOrders: () => api.get('/admin/dashboard/recent-orders'),
-  getLiveStats: () => api.get('/admin/live/stats'),          // 👈 ADD THIS LINE
-
+  getLiveStats: () => api.get('/admin/live/stats'),
 
   // ── CUSTOMERS ────────────────────────────────
   getCustomers: () => api.get('/admin/customers'),
@@ -118,7 +117,7 @@ export const adminAPI = {
   getAgentChats: (agentId) => api.get(`/admin/agents/${agentId}/chats`),
   getAgentTickets: (agentId) => api.get(`/admin/agents/${agentId}/tickets`),
 
-  // AGENTS — BULK (backend uses POST for all bulk ops)
+  // AGENTS — BULK
   bulkApproveAgents: (agentIds) =>
     api.post('/admin/agents/bulk-approve', { agentIds }),
   bulkBanAgents: (agentIds) =>
@@ -149,7 +148,8 @@ export const adminAPI = {
   getOrderDetails: (id) => api.get(`/admin/orders/${id}`),
   updateOrderStatus: (id, status) =>
     api.put(`/admin/orders/${id}/status`, { status }),
-  cancelOrder: (id) => api.put(`/admin/orders/${id}/cancel`),
+  cancelOrder: (id, reason) =>
+    api.put(`/admin/orders/${id}/cancel`, { reason }),
   assignAgent: (orderId, agentId) =>
     api.put(`/admin/orders/${orderId}/assign-agent`, { agent_id: agentId }),
   assignAgentToOrder: (orderId, agentId) =>
@@ -168,10 +168,12 @@ export const adminAPI = {
   createInventory: (data) => api.post('/admin/inventory', data),
   updateInventory: (id, data) => api.put(`/admin/inventory/${id}`, data),
   deleteInventory: (id) => api.delete(`/admin/inventory/${id}`),
-  getInventoryByAgent: (agentId) =>
-    api.get(`/admin/inventory/agent/${agentId}`),
-  getInventoryByProduct: (productId) =>
-    api.get(`/admin/inventory/product/${productId}`),
+  bulkAdjustInventory: (ids, delta) =>
+    api.post('/admin/inventory/bulk-adjust', { ids, delta }),
+  bulkDeleteInventory: (ids) =>
+    api.post('/admin/inventory/bulk-delete', { ids }),
+  exportInventory: () =>
+    api.get('/admin/exports/inventory', { responseType: 'blob' }),
 
   // ── WITHDRAWALS ──────────────────────────────
   getWithdrawals: () => api.get('/admin/withdrawals'),
@@ -202,16 +204,12 @@ export const adminAPI = {
   // ── EXPORTS ──────────────────────────────────
   exportOrders: () =>
     api.get('/admin/exports/orders', { responseType: 'blob' }),
-  exportCustomers: () =>
-    api.get('/admin/exports/customers', { responseType: 'blob' }),
   exportProducts: () =>
     api.get('/admin/exports/products', { responseType: 'blob' }),
   exportAnalytics: () =>
     api.get('/admin/exports/analytics', { responseType: 'blob' }),
   exportWithdrawals: () =>
     api.get('/admin/exports/withdrawals', { responseType: 'blob' }),
-  exportAgents: () =>
-    api.get('/admin/exports/agents', { responseType: 'blob' }),
 
   // ── SUPPORT TICKETS ──────────────────────────
   getSupportTickets: () => api.get('/admin/support/tickets'),
