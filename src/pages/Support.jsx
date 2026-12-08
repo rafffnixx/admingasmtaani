@@ -1,136 +1,179 @@
 // 📁 admin-web/src/pages/Support.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Box, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Chip, IconButton, Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
-  Tabs, Tab, Avatar, CircularProgress, Tooltip, MenuItem, FormControl, InputLabel, Select,
-  Grid, Card, CardContent, Snackbar, Alert, Divider,
+  Chip, Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
+  Tabs, Tab, CircularProgress, Snackbar, Alert, Divider, IconButton, Tooltip,
+  MenuItem, Select, FormControl, InputLabel,
 } from '@mui/material';
-import {
-  Refresh, Visibility, CheckCircle, Cancel, AccessTime, Person, Reply,
-} from '@mui/icons-material';
+import { Refresh, Visibility, CheckCircle, Cancel, Send, Replay } from '@mui/icons-material';
 import { Colors } from '../utils/colors';
-import { adminAPI } from '../services/api';
+
+const API = 'https://gas-mtaani-backend.onrender.com/api';
+const POLL_MS = 5000;
+
+const getToken = () => localStorage.getItem('admin_token') || localStorage.getItem('token');
+
+async function req(path, options = {}) {
+  const res = await fetch(`${API}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${getToken()}`,
+      ...(options.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
+}
+
+const STATUS_COLOR = { open: 'warning', pending: 'info', resolved: 'success', closed: 'default' };
+const STATUS_LABEL = { open: 'Open', pending: 'Pending', resolved: 'Resolved', closed: 'Closed' };
 
 export default function Support() {
   const [loading, setLoading] = useState(true);
-  const [tickets, setTickets] = useState([]);
-  const [filteredTickets, setFilteredTickets] = useState([]);
-  const [tabValue, setTabValue] = useState(0);
-  const [openDialog, setOpenDialog] = useState(false);
-  const [openReplyDialog, setOpenReplyDialog] = useState(false);
-  const [selectedTicket, setSelectedTicket] = useState(null);
-  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const [searchTerm, setSearchTerm] = useState('');
-  const [replyMessage, setReplyMessage] = useState('');
+  const [threads, setThreads] = useState([]);
+  const [tab, setTab] = useState(0);
+  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  useEffect(() => {
-    fetchTickets();
-  }, []);
+  const [selected, setSelected] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
-  const fetchTickets = async () => {
-    setLoading(true);
+  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
+  const listEndRef = useRef(null);
+
+  const notify = (message, severity = 'success') => setSnackbar({ open: true, message, severity });
+
+  // ---------- Threads (support only) with customer names ----------
+  const fetchThreads = useCallback(async () => {
     try {
-      const response = await adminAPI.getSupportTickets();
-      setTickets(response.data || []);
-      setFilteredTickets(response.data || []);
-    } catch (error) {
-      console.error('Error fetching support tickets:', error);
-      showSnackbar('Failed to fetch support tickets', 'error');
+      const [list, usersRes] = await Promise.all([
+        req('/chat/threads'),
+        req('/admin/users?limit=500').catch(() => ({ users: [] })),
+      ]);
+      const userMap = {};
+      (usersRes?.users || []).forEach((u) => { userMap[u.id] = u; });
+
+      const enriched = (Array.isArray(list) ? list : [])
+        .filter((t) => t.type === 'support')
+        .map((t) => ({
+          ...t,
+          customer_name: userMap[t.customer_id]?.full_name || 'Unknown',
+          customer_phone: userMap[t.customer_id]?.phone_number || '',
+        }));
+      setThreads(enriched);
+      return enriched;
+    } catch (err) {
+      notify(err.message || 'Failed to load support tickets', 'error');
+      return [];
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    fetchThreads();
+    const id = setInterval(fetchThreads, 15000);
+    return () => clearInterval(id);
+  }, [fetchThreads]);
+
+  // ---------- Messages for the open ticket ----------
+  const loadMessages = useCallback(async (threadId) => {
+    if (!threadId) return;
+    try {
+      const data = await req(`/chat/threads/${threadId}/messages?limit=100`);
+      setMessages(Array.isArray(data) ? data : []);
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!dialogOpen || !selected) return;
+    loadMessages(selected.id);
+    req(`/chat/threads/${selected.id}/read`, { method: 'POST' }).catch(() => {});
+    const id = setInterval(() => loadMessages(selected.id), POLL_MS);
+    return () => clearInterval(id);
+  }, [dialogOpen, selected, loadMessages]);
+
+  useEffect(() => {
+    listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const openTicket = (t) => {
+    setSelected(t);
+    setMessages([]);
+    setReply('');
+    setDialogOpen(true);
   };
 
-  const showSnackbar = (message, severity = 'success') => {
-    setSnackbar({ open: true, message, severity });
+  const closeDialog = () => {
+    setDialogOpen(false);
+    setSelected(null);
+    fetchThreads();
   };
 
-  const handleTabChange = (event, newValue) => {
-    setTabValue(newValue);
-    applyFilters(searchTerm, newValue, statusFilter);
+  // ---------- Actions ----------
+  const sendReply = async () => {
+    const body = reply.trim();
+    if (!body || !selected) return;
+    setSending(true);
+    try {
+      await req(`/chat/threads/${selected.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      });
+      setReply('');
+      await loadMessages(selected.id);
+    } catch (err) {
+      notify(err.message || 'Failed to send reply', 'error');
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleStatusFilterChange = (event) => {
-    const newStatus = event.target.value;
-    setStatusFilter(newStatus);
-    applyFilters(searchTerm, tabValue, newStatus);
-  };
-
-  const handleSearch = (event) => {
-    const term = event.target.value;
-    setSearchTerm(term);
-    applyFilters(term, tabValue, statusFilter);
-  };
-
-  const applyFilters = (search, tab, status) => {
-    let filtered = tickets;
-    if (tab === 1) filtered = filtered.filter(t => t.status === 'open');
-    else if (tab === 2) filtered = filtered.filter(t => t.status === 'in_progress');
-    else if (tab === 3) filtered = filtered.filter(t => t.status === 'resolved' || t.status === 'closed');
-    if (status !== 'all') filtered = filtered.filter(t => t.status === status);
-    if (search) {
-      filtered = filtered.filter(t =>
-        t.subject?.toLowerCase().includes(search.toLowerCase()) ||
-        t.customer_name?.toLowerCase().includes(search.toLowerCase()) ||
-        t.message?.toLowerCase().includes(search.toLowerCase())
+  const setStatus = async (status, message) => {
+    if (!selected) return;
+    try {
+      const updated = await req(`/chat/threads/${selected.id}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      });
+      setSelected((s) => ({ ...s, ...updated }));
+      setThreads((list) =>
+        list.map((t) => (t.id === selected.id ? { ...t, status: updated.status, resolved_at: updated.resolved_at } : t))
       );
-    }
-    setFilteredTickets(filtered);
-  };
-
-  const handleUpdateStatus = async (id, status) => {
-    try {
-      await adminAPI.updateSupportTicket(id, { status });
-      showSnackbar(`Ticket ${status} successfully!`);
-      fetchTickets();
-    } catch (error) {
-      showSnackbar('Failed to update ticket', 'error');
+      notify(message);
+    } catch (err) {
+      notify(err.message || 'Failed to update ticket', 'error');
     }
   };
 
-  const handleReply = async () => {
-    if (!replyMessage.trim()) {
-      showSnackbar('Please enter a reply message', 'error');
-      return;
+  // ---------- Filtering and stats ----------
+  const counts = {
+    total: threads.length,
+    open: threads.filter((t) => t.status === 'open').length,
+    pending: threads.filter((t) => t.status === 'pending').length,
+    done: threads.filter((t) => t.status === 'resolved' || t.status === 'closed').length,
+  };
+
+  const visible = threads.filter((t) => {
+    if (tab === 1 && t.status !== 'open') return false;
+    if (tab === 2 && t.status !== 'pending') return false;
+    if (tab === 3 && !(t.status === 'resolved' || t.status === 'closed')) return false;
+    if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const hay = `${t.support_id || ''} ${t.subject || ''} ${t.customer_name || ''} ${t.customer_phone || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
-    try {
-      await adminAPI.replyToSupportTicket(selectedTicket.id, { message: replyMessage });
-      showSnackbar('Reply sent successfully!');
-      setOpenReplyDialog(false);
-      setReplyMessage('');
-      fetchTickets();
-    } catch (error) {
-      showSnackbar('Failed to send reply', 'error');
-    }
-  };
-
-  const handleViewTicket = (ticket) => {
-    setSelectedTicket(ticket);
-    setOpenDialog(true);
-  };
-
-  const getStatusChip = (status) => {
-    const colors = { open: 'warning', in_progress: 'info', resolved: 'success', closed: 'default' };
-    const labels = { open: 'Open', in_progress: 'In Progress', resolved: 'Resolved', closed: 'Closed' };
-    return <Chip label={labels[status] || status} color={colors[status] || 'default'} size="small" />;
-  };
-
-  const getPriorityChip = (priority) => {
-    const colors = { low: 'success', medium: 'info', high: 'warning', urgent: 'error' };
-    return <Chip label={priority} color={colors[priority] || 'default'} size="small" />;
-  };
-
-  const getStatusCount = (status) => tickets.filter(t => t.status === status).length;
-
-  const stats = {
-    total: tickets.length,
-    open: getStatusCount('open'),
-    inProgress: getStatusCount('in_progress'),
-    resolved: getStatusCount('resolved'),
-    closed: getStatusCount('closed'),
-  };
+    return true;
+  });
 
   if (loading) {
     return (
@@ -142,165 +185,190 @@ export default function Support() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 2 }}>
         <Typography variant="h4" sx={{ fontWeight: 'bold' }}>Support Tickets</Typography>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-          <TextField size="small" placeholder="Search tickets..." value={searchTerm} onChange={handleSearch} sx={{ width: 200 }} />
-          <FormControl size="small" sx={{ minWidth: 130 }}>
-            <InputLabel>Filter</InputLabel>
-            <Select value={statusFilter} label="Filter" onChange={handleStatusFilterChange}>
-              <MenuItem value="all">All Status</MenuItem>
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+          <TextField size="small" placeholder="Search ticket, name, phone..." value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 240 }} />
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel>Status</InputLabel>
+            <Select value={statusFilter} label="Status" onChange={(e) => setStatusFilter(e.target.value)}>
+              <MenuItem value="all">All</MenuItem>
               <MenuItem value="open">Open</MenuItem>
-              <MenuItem value="in_progress">In Progress</MenuItem>
+              <MenuItem value="pending">Pending</MenuItem>
               <MenuItem value="resolved">Resolved</MenuItem>
               <MenuItem value="closed">Closed</MenuItem>
             </Select>
           </FormControl>
-          <Button variant="outlined" startIcon={<Refresh />} onClick={fetchTickets} sx={{ borderColor: Colors.primary, color: Colors.primary }}>
+          <Button variant="outlined" startIcon={<Refresh />} onClick={fetchThreads} sx={{ borderColor: Colors.primary, color: Colors.primary }}>
             Refresh
           </Button>
         </Box>
       </Box>
 
-      <Grid container spacing={3} sx={{ mb: 4 }}>
-        <Grid item xs={12} sm={6} md={2.4}><Card><CardContent sx={{ textAlign: 'center' }}><Typography variant="h4" sx={{ color: Colors.primary }}>{stats.total}</Typography><Typography variant="body2" color="text.secondary">Total Tickets</Typography></CardContent></Card></Grid>
-        <Grid item xs={12} sm={6} md={2.4}><Card sx={{ borderLeft: `4px solid ${Colors.warning}` }}><CardContent sx={{ textAlign: 'center' }}><Typography variant="h4" sx={{ color: Colors.warning }}>{stats.open}</Typography><Typography variant="body2" color="text.secondary">Open</Typography></CardContent></Card></Grid>
-        <Grid item xs={12} sm={6} md={2.4}><Card sx={{ borderLeft: `4px solid ${Colors.info}` }}><CardContent sx={{ textAlign: 'center' }}><Typography variant="h4" sx={{ color: Colors.info }}>{stats.inProgress}</Typography><Typography variant="body2" color="text.secondary">In Progress</Typography></CardContent></Card></Grid>
-        <Grid item xs={12} sm={6} md={2.4}><Card sx={{ borderLeft: `4px solid ${Colors.success}` }}><CardContent sx={{ textAlign: 'center' }}><Typography variant="h4" sx={{ color: Colors.success }}>{stats.resolved}</Typography><Typography variant="body2" color="text.secondary">Resolved</Typography></CardContent></Card></Grid>
-        <Grid item xs={12} sm={6} md={2.4}><Card sx={{ borderLeft: `4px solid ${Colors.gray[400]}` }}><CardContent sx={{ textAlign: 'center' }}><Typography variant="h4" sx={{ color: Colors.gray[600] }}>{stats.closed}</Typography><Typography variant="body2" color="text.secondary">Closed</Typography></CardContent></Card></Grid>
-      </Grid>
+      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
+        <Chip label={`Total: ${counts.total}`} />
+        <Chip label={`Open: ${counts.open}`} color="warning" />
+        <Chip label={`Pending: ${counts.pending}`} color="info" />
+        <Chip label={`Resolved/Closed: ${counts.done}`} color="success" />
+      </Box>
 
-      <Tabs value={tabValue} onChange={handleTabChange} sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
+      <Tabs value={tab} onChange={(e, v) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Tab label="All" />
-        <Tab label={`Open (${stats.open})`} />
-        <Tab label={`In Progress (${stats.inProgress})`} />
-        <Tab label={`Resolved/Closed (${stats.resolved + stats.closed})`} />
+        <Tab label={`Open (${counts.open})`} />
+        <Tab label={`Pending (${counts.pending})`} />
+        <Tab label={`Resolved/Closed (${counts.done})`} />
       </Tabs>
 
       <TableContainer component={Paper}>
         <Table>
           <TableHead sx={{ bgcolor: Colors.gray[50] }}>
             <TableRow>
+              <TableCell>Ticket</TableCell>
               <TableCell>Subject</TableCell>
               <TableCell>Customer</TableCell>
               <TableCell>Status</TableCell>
-              <TableCell>Priority</TableCell>
-              <TableCell>Date</TableCell>
+              <TableCell>Last activity</TableCell>
               <TableCell align="center">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {filteredTickets.length > 0 ? (
-              filteredTickets.map((ticket) => (
-                <TableRow key={ticket.id} hover>
-                  <TableCell><Typography variant="body2" fontWeight={500}>{ticket.subject}</Typography></TableCell>
+            {visible.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
+                  <Typography variant="body2" color="text.secondary">No tickets found</Typography>
+                </TableCell>
+              </TableRow>
+            ) : (
+              visible.map((t) => (
+                <TableRow key={t.id} hover>
+                  <TableCell><Typography variant="body2" fontWeight={600}>{t.support_id || '—'}</Typography></TableCell>
+                  <TableCell>{t.subject || 'Support request'}</TableCell>
                   <TableCell>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Avatar sx={{ width: 24, height: 24, bgcolor: Colors.primary }}><Person sx={{ fontSize: 14 }} /></Avatar>
-                      <Typography variant="body2">{ticket.customer_name || 'N/A'}</Typography>
-                    </Box>
+                    <Typography variant="body2">{t.customer_name}</Typography>
+                    <Typography variant="caption" color="text.secondary">{t.customer_phone}</Typography>
                   </TableCell>
-                  <TableCell>{getStatusChip(ticket.status)}</TableCell>
-                  <TableCell>{getPriorityChip(ticket.priority)}</TableCell>
-                  <TableCell>{ticket.created_at ? new Date(ticket.created_at).toLocaleDateString() : 'N/A'}</TableCell>
+                  <TableCell><Chip size="small" label={STATUS_LABEL[t.status] || t.status} color={STATUS_COLOR[t.status] || 'default'} /></TableCell>
+                  <TableCell>
+                    {t.last_message_at ? new Date(t.last_message_at).toLocaleString() : new Date(t.created_at).toLocaleString()}
+                  </TableCell>
                   <TableCell align="center">
-                    <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
-                      <Tooltip title="View Details">
-                        <IconButton size="small" onClick={() => handleViewTicket(ticket)}><Visibility fontSize="small" /></IconButton>
+                    <Tooltip title="Open conversation">
+                      <IconButton size="small" onClick={() => openTicket(t)}><Visibility fontSize="small" /></IconButton>
+                    </Tooltip>
+                    {t.status !== 'resolved' && t.status !== 'closed' && (
+                      <Tooltip title="Mark resolved">
+                        <IconButton size="small" color="success" onClick={async () => {
+                          setSelected(t);
+                          try {
+                            await req(`/chat/threads/${t.id}/status`, { method: 'PUT', body: JSON.stringify({ status: 'resolved' }) });
+                            notify('Ticket resolved');
+                            fetchThreads();
+                          } catch (err) { notify(err.message, 'error'); }
+                        }}>
+                          <CheckCircle fontSize="small" />
+                        </IconButton>
                       </Tooltip>
-                      {ticket.status === 'open' && (
-                        <Tooltip title="Mark In Progress">
-                          <IconButton size="small" color="info" onClick={() => handleUpdateStatus(ticket.id, 'in_progress')}><AccessTime fontSize="small" /></IconButton>
-                        </Tooltip>
-                      )}
-                      {ticket.status === 'in_progress' && (
-                        <Tooltip title="Mark Resolved">
-                          <IconButton size="small" color="success" onClick={() => handleUpdateStatus(ticket.id, 'resolved')}><CheckCircle fontSize="small" /></IconButton>
-                        </Tooltip>
-                      )}
-                      {(ticket.status === 'open' || ticket.status === 'in_progress') && (
-                        <Tooltip title="Reply">
-                          <IconButton size="small" color="primary" onClick={() => { setSelectedTicket(ticket); setOpenReplyDialog(true); }}><Reply fontSize="small" /></IconButton>
-                        </Tooltip>
-                      )}
-                      {ticket.status === 'open' && (
-                        <Tooltip title="Close">
-                          <IconButton size="small" color="error" onClick={() => handleUpdateStatus(ticket.id, 'closed')}><Cancel fontSize="small" /></IconButton>
-                        </Tooltip>
-                      )}
-                    </Box>
+                    )}
                   </TableCell>
                 </TableRow>
               ))
-            ) : (
-              <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4 }}><Typography variant="body2" color="text.secondary">No tickets found</Typography></TableCell></TableRow>
             )}
           </TableBody>
         </Table>
       </TableContainer>
 
-      <Dialog open={openDialog} onClose={() => setOpenDialog(false)} maxWidth="md" fullWidth>
+      <Dialog open={dialogOpen} onClose={closeDialog} maxWidth="md" fullWidth>
         <DialogTitle sx={{ bgcolor: Colors.primaryBg }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6">{selectedTicket?.subject}</Typography>
-            <Box>{selectedTicket && getStatusChip(selectedTicket.status)}{selectedTicket && getPriorityChip(selectedTicket.priority)}</Box>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+            <Box>
+              <Typography variant="h6">{selected?.subject || 'Support request'}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {selected?.support_id} · {selected?.customer_name} {selected?.customer_phone && `· ${selected.customer_phone}`}
+              </Typography>
+            </Box>
+            {selected && <Chip label={STATUS_LABEL[selected.status] || selected.status} color={STATUS_COLOR[selected.status] || 'default'} />}
           </Box>
         </DialogTitle>
-        <DialogContent>
-          {selectedTicket && (
-            <Box sx={{ mt: 2 }}>
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={6}>
-                  <Typography variant="subtitle2" color="text.secondary">Customer</Typography>
-                  <Typography variant="body1" sx={{ mb: 2 }}>{selectedTicket.customer_name || 'N/A'}</Typography>
-                  <Typography variant="subtitle2" color="text.secondary">Phone</Typography>
-                  <Typography variant="body1" sx={{ mb: 2 }}>{selectedTicket.customer_phone || 'N/A'}</Typography>
-                </Grid>
-                <Grid item xs={12} md={6}>
-                  <Typography variant="subtitle2" color="text.secondary">Status</Typography>
-                  <Box sx={{ mb: 2 }}>{getStatusChip(selectedTicket.status)}</Box>
-                  <Typography variant="subtitle2" color="text.secondary">Priority</Typography>
-                  <Box sx={{ mb: 2 }}>{getPriorityChip(selectedTicket.priority)}</Box>
-                  <Typography variant="subtitle2" color="text.secondary">Created</Typography>
-                  <Typography variant="body1" sx={{ mb: 2 }}>{selectedTicket.created_at ? new Date(selectedTicket.created_at).toLocaleString() : 'N/A'}</Typography>
-                </Grid>
-              </Grid>
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" color="text.secondary">Message</Typography>
-              <Paper sx={{ p: 2, bgcolor: Colors.gray[50], mb: 2 }}><Typography variant="body2">{selectedTicket.message}</Typography></Paper>
-              <Typography variant="subtitle2" color="text.secondary">Actions</Typography>
-              <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
-                {selectedTicket.status === 'open' && (
-                  <>
-                    <Button size="small" variant="contained" color="info" onClick={() => { handleUpdateStatus(selectedTicket.id, 'in_progress'); setOpenDialog(false); }}>Mark In Progress</Button>
-                    <Button size="small" variant="outlined" color="error" onClick={() => { handleUpdateStatus(selectedTicket.id, 'closed'); setOpenDialog(false); }}>Close</Button>
-                  </>
-                )}
-                {selectedTicket.status === 'in_progress' && (
-                  <Button size="small" variant="contained" color="success" onClick={() => { handleUpdateStatus(selectedTicket.id, 'resolved'); setOpenDialog(false); }}>Mark Resolved</Button>
-                )}
-                <Button size="small" variant="outlined" color="primary" onClick={() => { setOpenReplyDialog(true); setOpenDialog(false); }}>Reply</Button>
-              </Box>
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions><Button onClick={() => setOpenDialog(false)}>Close</Button></DialogActions>
-      </Dialog>
 
-      <Dialog open={openReplyDialog} onClose={() => setOpenReplyDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ bgcolor: Colors.primaryBg }}><Typography variant="h6">Reply to Ticket</Typography></DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" color="text.secondary">Subject</Typography>
-            <Typography variant="body1" sx={{ mb: 2 }}>{selectedTicket?.subject}</Typography>
-            <Typography variant="subtitle2" color="text.secondary">Customer</Typography>
-            <Typography variant="body1" sx={{ mb: 2 }}>{selectedTicket?.customer_name}</Typography>
-            <TextField fullWidth label="Reply Message" multiline rows={4} value={replyMessage} onChange={(e) => setReplyMessage(e.target.value)} placeholder="Type your reply here..." sx={{ mt: 2 }} />
+        <DialogContent dividers sx={{ height: '55vh', display: 'flex', flexDirection: 'column', p: 0 }}>
+          <Box sx={{ flex: 1, overflowY: 'auto', p: 2, bgcolor: Colors.gray[50] }}>
+            {messages.length === 0 && (
+              <Typography variant="body2" color="text.secondary" align="center" sx={{ mt: 4 }}>No messages yet</Typography>
+            )}
+            {messages.map((m) => {
+              const isSystem = m.sender_role === 'system' || m.sender_role === 'system_customer';
+              const isAdmin = m.sender_role === 'admin';
+
+              if (isSystem) {
+                return (
+                  <Typography key={m.id} variant="caption" color="text.secondary" align="center" display="block" sx={{ my: 1 }}>
+                    {m.body} · {new Date(m.created_at).toLocaleTimeString()}
+                  </Typography>
+                );
+              }
+
+              return (
+                <Box key={m.id} sx={{ display: 'flex', justifyContent: isAdmin ? 'flex-end' : 'flex-start', mb: 1.5 }}>
+                  <Paper elevation={0} sx={{
+                    p: 1.5, maxWidth: '70%',
+                    bgcolor: isAdmin ? Colors.primary : '#FFFFFF',
+                    color: isAdmin ? '#FFFFFF' : 'text.primary',
+                    border: isAdmin ? 'none' : '1px solid #E5E7EB',
+                  }}>
+                    <Typography variant="caption" sx={{ opacity: 0.8, display: 'block' }}>
+                      {isAdmin ? 'Support' : (m.sender_name || 'Customer')}
+                    </Typography>
+                    <Typography variant="body2">{m.body}</Typography>
+                    <Typography variant="caption" sx={{ opacity: 0.7, display: 'block', textAlign: 'right' }}>
+                      {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </Typography>
+                  </Paper>
+                </Box>
+              );
+            })}
+            <div ref={listEndRef} />
+          </Box>
+
+          <Divider />
+
+          <Box sx={{ p: 2, display: 'flex', gap: 1 }}>
+            <TextField
+              fullWidth size="small" multiline maxRows={4}
+              placeholder={selected?.status === 'closed' ? 'Ticket is closed. Reopen to reply.' : 'Type a reply…'}
+              value={reply}
+              onChange={(e) => setReply(e.target.value)}
+              disabled={selected?.status === 'closed'}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(); } }}
+            />
+            <Button variant="contained" onClick={sendReply} disabled={sending || !reply.trim() || selected?.status === 'closed'} sx={{ bgcolor: Colors.primary }}>
+              <Send fontSize="small" />
+            </Button>
           </Box>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenReplyDialog(false)}>Cancel</Button>
-          <Button variant="contained" onClick={handleReply} sx={{ bgcolor: Colors.primary }}>Send Reply</Button>
+
+        <DialogActions sx={{ flexWrap: 'wrap', gap: 1, px: 2, py: 1.5 }}>
+          {selected?.status !== 'pending' && selected?.status !== 'closed' && selected?.status !== 'resolved' && (
+            <Button size="small" variant="outlined" color="info" onClick={() => setStatus('pending', 'Marked pending')}>
+              Mark pending
+            </Button>
+          )}
+          {selected?.status !== 'resolved' && selected?.status !== 'closed' && (
+            <Button size="small" variant="contained" color="success" startIcon={<CheckCircle />} onClick={() => setStatus('resolved', 'Ticket resolved')}>
+              Mark resolved
+            </Button>
+          )}
+          {selected?.status !== 'closed' && (
+            <Button size="small" variant="outlined" color="error" startIcon={<Cancel />} onClick={() => setStatus('closed', 'Ticket closed')}>
+              Close ticket
+            </Button>
+          )}
+          {(selected?.status === 'resolved' || selected?.status === 'closed') && (
+            <Button size="small" variant="outlined" startIcon={<Replay />} onClick={() => setStatus('open', 'Ticket reopened')}>
+              Reopen
+            </Button>
+          )}
+          <Box sx={{ flex: 1 }} />
+          <Button onClick={closeDialog}>Done</Button>
         </DialogActions>
       </Dialog>
 
