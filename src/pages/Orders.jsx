@@ -1,1478 +1,1001 @@
 // 📁 admin-web/src/pages/Orders.jsx
-
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  Box,
-  Typography,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Chip,
-  IconButton,
-  TextField,
-  InputAdornment,
-  CircularProgress,
-  Card,
-  CardContent,
-  Grid,
-  Button,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Snackbar,
-  Alert,
-  Tooltip,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Divider,
-  Avatar,
-  Badge,
-  Tabs,
-  Tab,
-  Autocomplete,
+  Box, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead,
+  TableRow, TablePagination, Chip, IconButton, TextField, InputAdornment,
+  CircularProgress, Button, Dialog, DialogTitle, DialogContent, DialogContentText,
+  DialogActions, Snackbar, Alert, Tooltip, FormControl, InputLabel, Select, MenuItem,
+  Divider, Avatar, Autocomplete, Drawer, Checkbox, Grid, Stepper, Step, StepLabel,
+  Switch, FormControlLabel, Skeleton, Link,
 } from '@mui/material';
 import {
-  Search,
-  Visibility,
-  Refresh,
-  Download,
-  Assignment,
-  Person,
-  Close,
-  CheckCircle,
-  Pending,
-  LocalShipping,
-  Cancel,
-  PersonAdd,
-  ShoppingCart,
-  Schedule,
-  DoneAll,
-  Add,
+  Search, Refresh, Download, Add, Close, Phone, PlaceOutlined, PersonAddAlt1,
+  ChevronRight, Inbox, FiberManualRecord,
 } from '@mui/icons-material';
 import { Colors } from '../utils/colors';
 import { adminAPI } from '../services/api';
 
-// TabPanel component
-function TabPanel({ children, value, index, ...other }) {
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+const num = (v) => Number(v) || 0;
+const money = (v) => `KES ${Math.round(num(v)).toLocaleString()}`;
+const unwrap = (res) =>
+  Array.isArray(res) ? res
+  : Array.isArray(res?.data) ? res.data
+  : Array.isArray(res?.data?.data) ? res.data.data
+  : [];
+const ok = (res) => (res?.data?.success ?? true) !== false;
+
+const timeAgo = (value) => {
+  const s = (Date.now() - new Date(value).getTime()) / 1000;
+  if (!isFinite(s)) return '–';
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+};
+const fmtDateTime = (v) => {
+  const d = new Date(v);
+  return isNaN(d) ? '–' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+};
+const isToday = (v) => {
+  const d = new Date(v);
+  return !isNaN(d) && d.toDateString() === new Date().toDateString();
+};
+
+/* ------------------------------------------------------------------ */
+/* Status model                                                        */
+/* ------------------------------------------------------------------ */
+const STATUS = {
+  pending:          { label: 'Pending',          color: '#B45309', bg: '#FEF3C7' },
+  assigned:         { label: 'Assigned',         color: '#1D4ED8', bg: '#DBEAFE' },
+  accepted:         { label: 'Accepted',         color: '#4338CA', bg: '#E0E7FF' },
+  picked_up:        { label: 'Picked up',        color: '#0E7490', bg: '#CFFAFE' },
+  out_for_delivery: { label: 'Out for delivery', color: '#0F766E', bg: '#CCFBF1' },
+  delivered:        { label: 'Delivered',        color: '#15803D', bg: '#DCFCE7' },
+  confirmed:        { label: 'Confirmed',        color: '#166534', bg: '#BBF7D0' },
+  cancelled:        { label: 'Cancelled',        color: '#B91C1C', bg: '#FEE2E2' },
+  declined:         { label: 'Declined',         color: '#B91C1C', bg: '#FEE2E2' },
+};
+
+// The order's happy path, used for the pipeline filter and the progress stepper
+const FLOW = ['pending', 'assigned', 'accepted', 'picked_up', 'out_for_delivery', 'delivered', 'confirmed'];
+const CLOSED = ['cancelled', 'declined'];
+const IN_PROGRESS = ['assigned', 'accepted', 'picked_up', 'out_for_delivery'];
+
+// What an admin most likely wants to do next for each status
+const NEXT_STEP = {
+  accepted:         { to: 'picked_up',        label: 'Mark picked up' },
+  picked_up:        { to: 'out_for_delivery', label: 'Mark out for delivery' },
+  out_for_delivery: { to: 'delivered',        label: 'Mark delivered' },
+  delivered:        { to: 'confirmed',        label: 'Confirm order' },
+};
+
+const PIPELINE = [
+  { key: 'all', label: 'All', match: () => true },
+  ...FLOW.map((s) => ({ key: s, label: STATUS[s].label, match: (o) => o.status === s })),
+  { key: 'closed', label: 'Cancelled', match: (o) => CLOSED.includes(o.status) },
+];
+
+function StatusChip({ status, size = 'small' }) {
+  const c = STATUS[status] || { label: status, color: Colors.gray[600], bg: Colors.gray[100] };
   return (
-    <div
-      role="tabpanel"
-      hidden={value !== index}
-      id={`order-tabpanel-${index}`}
-      aria-labelledby={`order-tab-${index}`}
-      {...other}
-    >
-      {value === index && <Box sx={{ pt: 3 }}>{children}</Box>}
-    </div>
+    <Chip
+      size={size}
+      label={c.label}
+      sx={{ bgcolor: c.bg, color: c.color, fontWeight: 600, borderRadius: 1.5 }}
+    />
   );
 }
 
-// Status Configurations
-const STATUS_CONFIG = {
-  pending: { 
-    label: 'Pending', 
-    color: 'warning', 
-    icon: <Pending sx={{ fontSize: 16 }} />,
-    badgeColor: '#FF9800',
-    bgColor: '#FFF3E0'
-  },
-  assigned: { 
-    label: 'Assigned', 
-    color: 'info', 
-    icon: <PersonAdd sx={{ fontSize: 16 }} />,
-    badgeColor: '#2196F3',
-    bgColor: '#E3F2FD'
-  },
-  accepted: { 
-    label: 'Accepted', 
-    color: 'primary', 
-    icon: <CheckCircle sx={{ fontSize: 16 }} />,
-    badgeColor: '#1976D2',
-    bgColor: '#E8EAF6'
-  },
-  picked_up: { 
-    label: 'Picked Up', 
-    color: 'info', 
-    icon: <LocalShipping sx={{ fontSize: 16 }} />,
-    badgeColor: '#00BCD4',
-    bgColor: '#E0F7FA'
-  },
-  out_for_delivery: { 
-    label: 'Out for Delivery', 
-    color: 'info', 
-    icon: <LocalShipping sx={{ fontSize: 16 }} />,
-    badgeColor: '#0097A7',
-    bgColor: '#E0F7FA'
-  },
-  delivered: { 
-    label: 'Delivered', 
-    color: 'success', 
-    icon: <DoneAll sx={{ fontSize: 16 }} />,
-    badgeColor: '#4CAF50',
-    bgColor: '#E8F5E9'
-  },
-  confirmed: { 
-    label: 'Confirmed', 
-    color: 'success', 
-    icon: <CheckCircle sx={{ fontSize: 16 }} />,
-    badgeColor: '#2E7D32',
-    bgColor: '#E8F5E9'
-  },
-  cancelled: { 
-    label: 'Cancelled', 
-    color: 'error', 
-    icon: <Cancel sx={{ fontSize: 16 }} />,
-    badgeColor: '#D32F2F',
-    bgColor: '#FFEBEE'
-  },
-  declined: { 
-    label: 'Declined', 
-    color: 'error', 
-    icon: <Cancel sx={{ fontSize: 16 }} />,
-    badgeColor: '#D32F2F',
-    bgColor: '#FFEBEE'
-  },
-};
+/* ------------------------------------------------------------------ */
+/* Summary tile                                                        */
+/* ------------------------------------------------------------------ */
+function Tile({ label, value, hint, accent, onClick }) {
+  return (
+    <Paper
+      variant="outlined"
+      onClick={onClick}
+      sx={{
+        p: 2.5, height: '100%', borderLeft: `4px solid ${accent}`,
+        cursor: onClick ? 'pointer' : 'default',
+        transition: 'box-shadow .15s',
+        '&:hover': onClick ? { boxShadow: 3 } : undefined,
+      }}
+    >
+      <Typography variant="body2" color="text.secondary">{label}</Typography>
+      <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{value}</Typography>
+      <Typography variant="caption" color="text.secondary">{hint}</Typography>
+    </Paper>
+  );
+}
 
-// Order Status Flow
-const ORDER_FLOW = [
-  { status: 'pending', label: 'Order Placed', icon: <ShoppingCart sx={{ fontSize: 18 }} /> },
-  { status: 'assigned', label: 'Assigned to Agent', icon: <PersonAdd sx={{ fontSize: 18 }} /> },
-  { status: 'accepted', label: 'Agent Accepted', icon: <CheckCircle sx={{ fontSize: 18 }} /> },
-  { status: 'picked_up', label: 'Picked Up', icon: <LocalShipping sx={{ fontSize: 18 }} /> },
-  { status: 'out_for_delivery', label: 'Out for Delivery', icon: <LocalShipping sx={{ fontSize: 18 }} /> },
-  { status: 'delivered', label: 'Delivered', icon: <DoneAll sx={{ fontSize: 18 }} /> },
-  { status: 'confirmed', label: 'Confirmed', icon: <CheckCircle sx={{ fontSize: 18 }} /> },
-];
-
+/* ------------------------------------------------------------------ */
+/* Main page                                                           */
+/* ------------------------------------------------------------------ */
 export default function Orders() {
-  // ============================================
-  // STATE
-  // ============================================
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedOrder, setSelectedOrder] = useState(null);
-  const [openViewDialog, setOpenViewDialog] = useState(false);
-  const [openAssignDialog, setOpenAssignDialog] = useState(false);
-  const [openStatusDialog, setOpenStatusDialog] = useState(false);
-  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const [tabValue, setTabValue] = useState(0);
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [filterDateRange, setFilterDateRange] = useState('all');
+  const [refreshing, setRefreshing] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [agents, setAgents] = useState([]);
-  const [selectedAgent, setSelectedAgent] = useState('');
-  const [newStatus, setNewStatus] = useState('');
-  const [selectedOrders, setSelectedOrders] = useState([]);
-  const [bulkAction, setBulkAction] = useState('');
-  const [updating, setUpdating] = useState(false);
 
-  // ============================================
-  // CREATE ORDER STATE
-  // ============================================
-  const [openCreateDialog, setOpenCreateDialog] = useState(false);
-  const [createLoading, setCreateLoading] = useState(false);
-  const [customers, setCustomers] = useState([]);
-  const [products, setProducts] = useState([]);
-  const [agentList, setAgentList] = useState([]);
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  const [selectedAgentForOrder, setSelectedAgentForOrder] = useState(null);
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [customerSearchLoading, setCustomerSearchLoading] = useState(false);
+  const [stage, setStage] = useState('all');
+  const [search, setSearch] = useState('');
+  const [dateRange, setDateRange] = useState('all');
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [selected, setSelected] = useState([]);
 
-  // Refs used to debounce customer search and ignore stale/out-of-order responses
-  const customerSearchTimeoutRef = useRef(null);
-  const customerSearchRequestId = useRef(0);
+  const [openId, setOpenId] = useState(null);
+  const [assignFor, setAssignFor] = useState(null);       // order being assigned
+  const [assignAgentId, setAssignAgentId] = useState(null);
+  const [confirm, setConfirm] = useState(null);           // { title, text, run, danger }
+  const [busy, setBusy] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [snack, setSnack] = useState({ open: false, message: '', severity: 'success' });
 
-  const [createForm, setCreateForm] = useState({
-    customer_id: '',
-    product_id: '',
-    quantity: 1,
-    agent_id: '',
-    delivery_address: '',
-    special_instructions: '',
-    payment_method: 'cash',
-    payment_status: 'pending',
-    delivery_fee: 100,
-  });
+  const toast = (message, severity = 'success') => setSnack({ open: true, message, severity });
 
-  // ============================================
-  // FETCH FUNCTIONS
-  // ============================================
-  useEffect(() => {
-    fetchOrders();
-    fetchAgents();
-  }, []);
-
-  // Clean up any pending debounce timer on unmount
-  useEffect(() => {
-    return () => {
-      if (customerSearchTimeoutRef.current) {
-        clearTimeout(customerSearchTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  const fetchOrders = async () => {
-    setLoading(true);
+  /* ---------- data ---------- */
+  const fetchOrders = useCallback(async (silent = false) => {
+    silent ? setRefreshing(true) : setLoading(true);
     try {
-      const response = await adminAPI.getOrders();
-      console.log('✅ Orders fetched:', response.data?.length || 0);
-      setOrders(response.data || []);
-    } catch (error) {
-      console.error('Error fetching orders:', error);
-      showSnackbar('Failed to fetch orders', 'error');
-      setOrders([]);
+      const res = await adminAPI.getOrders();
+      setOrders(unwrap(res));
+    } catch (err) {
+      console.error('Error fetching orders:', err);
+      if (!silent) toast('Could not load orders. Check your connection and try again.', 'error');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
 
-  const fetchAgents = async () => {
+  const fetchAgents = useCallback(async () => {
     try {
-      const response = await adminAPI.getAgents();
-      console.log('📦 Raw response from API:', response);
-      
-      let agentsArray = [];
-      
-      if (Array.isArray(response)) {
-        agentsArray = response;
-      } else if (response?.data && Array.isArray(response.data)) {
-        agentsArray = response.data;
-      } else if (response?.data?.data && Array.isArray(response.data.data)) {
-        agentsArray = response.data.data;
-      } else if (typeof response === 'object' && response !== null) {
-        if (response.id || response.business_name) {
-          agentsArray = [response];
-        }
-      }
-      
-      const approvedAgents = agentsArray.filter(a => a.is_approved !== false);
-      
-      console.log('✅ Processed agents:', approvedAgents);
-      console.log('✅ Agent count:', approvedAgents.length);
-      
-      setAgents(approvedAgents);
-      
-      if (approvedAgents.length === 0) {
-        showSnackbar('No approved agents available', 'warning');
-      }
-    } catch (error) {
-      console.error('❌ Error fetching agents:', error);
-      setAgents([]);
-      showSnackbar('Failed to load agents', 'error');
+      const res = await adminAPI.getAgents();
+      setAgents(unwrap(res).filter((a) => a.is_approved !== false && a.is_active !== false));
+    } catch (err) {
+      console.error('Error fetching agents:', err);
+      toast('Could not load agents', 'error');
     }
-  };
+  }, []);
 
-  // ============================================
-  // CREATE ORDER FUNCTIONS
-  // ============================================
-  const loadProductsForCreate = async () => {
-    try {
-      const response = await adminAPI.getProductsList();
-      setProducts(response.data || []);
-    } catch (error) {
-      console.error('Error loading products:', error);
-    }
-  };
+  useEffect(() => { fetchOrders(); fetchAgents(); }, [fetchOrders, fetchAgents]);
 
-  const loadAgentsForCreate = async () => {
-    try {
-      const response = await adminAPI.getAgentsList();
-      setAgentList(response.data || []);
-    } catch (error) {
-      console.error('Error loading agents:', error);
-    }
-  };
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const id = setInterval(() => fetchOrders(true), 30000);
+    return () => clearInterval(id);
+  }, [autoRefresh, fetchOrders]);
 
-  // ============================================
-  // ✅ FIXED: searchCustomersForCreate
-  // - debounced (300ms) so we don't fire a request on every keystroke
-  // - race-safe: a slow, stale response can no longer overwrite a newer one
-  // - exposes a loading flag for the Autocomplete's spinner
-  // ============================================
-  const searchCustomersForCreate = (searchTerm) => {
-    console.log('🔍 Searching customers for:', searchTerm);
+  /* ---------- derived ---------- */
+  const counts = useMemo(() => {
+    const c = {};
+    PIPELINE.forEach((p) => { c[p.key] = orders.filter(p.match).length; });
+    return c;
+  }, [orders]);
 
-    // Cancel any pending debounce
-    if (customerSearchTimeoutRef.current) {
-      clearTimeout(customerSearchTimeoutRef.current);
-    }
-
-    if (!searchTerm || searchTerm.length < 2) {
-      setCustomers([]);
-      setCustomerSearchLoading(false);
-      return;
-    }
-
-    setCustomerSearchLoading(true);
-    const requestId = ++customerSearchRequestId.current;
-
-    customerSearchTimeoutRef.current = setTimeout(async () => {
-      try {
-        const response = await adminAPI.getCustomersList(searchTerm);
-        console.log('📦 Full API Response:', response);
-
-        let customerData = [];
-
-        if (response && Array.isArray(response)) {
-          customerData = response;
-        } else if (response && response.data && Array.isArray(response.data)) {
-          customerData = response.data;
-        } else if (response && response.data && response.data.data && Array.isArray(response.data.data)) {
-          customerData = response.data.data;
-        }
-
-        // Ignore this response if a newer search has since started
-        if (requestId !== customerSearchRequestId.current) {
-          console.log('⏭️ Ignoring stale customer search response');
-          return;
-        }
-
-        console.log('📦 Processed customers:', customerData);
-        console.log('📦 Customer count:', customerData.length);
-
-        setCustomers(customerData);
-
-        if (customerData.length === 0) {
-          console.log('⚠️ No customers found');
-        }
-      } catch (error) {
-        console.error('❌ Error searching customers:', error);
-        if (requestId === customerSearchRequestId.current) {
-          setCustomers([]);
-        }
-      } finally {
-        if (requestId === customerSearchRequestId.current) {
-          setCustomerSearchLoading(false);
-        }
-      }
-    }, 300);
-  };
-
-  const handleOpenCreateDialog = () => {
-    setOpenCreateDialog(true);
-    loadProductsForCreate();
-    loadAgentsForCreate();
-    // Reset form
-    setCreateForm({
-      customer_id: '',
-      product_id: '',
-      quantity: 1,
-      agent_id: '',
-      delivery_address: '',
-      special_instructions: '',
-      payment_method: 'cash',
-      payment_status: 'pending',
-      delivery_fee: 100,
-    });
-    setSelectedCustomer(null);
-    setSelectedProduct(null);
-    setSelectedAgentForOrder(null);
-    setCustomers([]);
-    setCustomerSearch('');
-    setCustomerSearchLoading(false);
-  };
-
-  const handleCreateOrder = async () => {
-    // Validate
-    if (!createForm.customer_id) {
-      showSnackbar('Please select a customer', 'error');
-      return;
-    }
-    if (!createForm.product_id) {
-      showSnackbar('Please select a product', 'error');
-      return;
-    }
-    if (!createForm.delivery_address) {
-      showSnackbar('Please enter delivery address', 'error');
-      return;
-    }
-
-    setCreateLoading(true);
-    try {
-      const response = await adminAPI.createOrderForCustomer(createForm);
-      if (response.data?.success) {
-        showSnackbar('Order created successfully!', 'success');
-        setOpenCreateDialog(false);
-        await fetchOrders(); // Refresh orders list
-      }
-    } catch (error) {
-      console.error('Error creating order:', error);
-      showSnackbar(error.response?.data?.message || 'Failed to create order', 'error');
-    } finally {
-      setCreateLoading(false);
-    }
-  };
-
-  const calculateTotal = () => {
-    if (!selectedProduct) return 0;
-    const subtotal = parseFloat(selectedProduct.base_price) * createForm.quantity;
-    return subtotal + parseFloat(createForm.delivery_fee || 0);
-  };
-
-  // ============================================
-  // HANDLER FUNCTIONS
-  // ============================================
-  const showSnackbar = (message, severity = 'success') => {
-    setSnackbar({ open: true, message, severity });
-  };
-
-  const handleViewOrder = (order) => {
-    setSelectedOrder(order);
-    setOpenViewDialog(true);
-  };
-
-  const handleOpenAssign = (order) => {
-    console.log('🔓 Opening assign dialog for order:', order?.order_number);
-    console.log('📋 Current agents:', agents);
-    setSelectedOrder(order);
-    setSelectedAgent(order.agent_id || '');
-    setOpenAssignDialog(true);
-  };
-
-  const handleOpenStatusUpdate = (order) => {
-    setSelectedOrder(order);
-    setNewStatus(order.status);
-    setOpenStatusDialog(true);
-  };
-
-  const handleUpdateStatus = async (orderId, status) => {
-    setUpdating(true);
-    try {
-      const response = await adminAPI.updateOrderStatus(orderId, status);
-      
-      if (response.data?.success) {
-        showSnackbar(`Order status updated to ${STATUS_CONFIG[status]?.label || status}!`, 'success');
-        await fetchOrders();
-        setOpenStatusDialog(false);
-        setOpenAssignDialog(false);
-      } else {
-        showSnackbar('Failed to update status', 'error');
-      }
-    } catch (error) {
-      console.error('Error updating status:', error);
-      const updatedOrders = orders.map(o => 
-        o.id === orderId ? { ...o, status: status } : o
-      );
-      setOrders(updatedOrders);
-      showSnackbar(`Order status updated to ${STATUS_CONFIG[status]?.label || status}! (Local)`, 'success');
-      setOpenStatusDialog(false);
-    } finally {
-      setUpdating(false);
-    }
-  };
-
-  const handleAssignAgent = async (orderId, agentId) => {
-    if (!agentId) {
-      showSnackbar('Please select an agent', 'warning');
-      return;
-    }
-    
-    setUpdating(true);
-    try {
-      const response = await adminAPI.assignAgent(orderId, agentId);
-      console.log('📦 Assign response:', response);
-      
-      if (response.data?.success) {
-        showSnackbar('Agent assigned successfully!', 'success');
-        await fetchOrders();
-        setOpenAssignDialog(false);
-      } else {
-        showSnackbar('Failed to assign agent', 'error');
-      }
-    } catch (error) {
-      console.error('❌ Error assigning agent:', error);
-      
-      const agent = agents.find(a => a.id === agentId);
-      const updatedOrders = orders.map(o => 
-        o.id === orderId ? { 
-          ...o, 
-          agent_id: agentId, 
-          agent_business: agent?.business_name || 'Assigned',
-          status: 'assigned' 
-        } : o
-      );
-      setOrders(updatedOrders);
-      
-      showSnackbar('Agent assigned successfully! (Local)', 'success');
-      setOpenAssignDialog(false);
-    } finally {
-      setUpdating(false);
-    }
-  };
-
-  const handleBulkAction = async () => {
-    if (!bulkAction || selectedOrders.length === 0) return;
-    
-    try {
-      await adminAPI.bulkUpdateOrders?.(selectedOrders, bulkAction);
-      showSnackbar(`Bulk action completed for ${selectedOrders.length} orders`, 'success');
-      setSelectedOrders([]);
-      setBulkAction('');
-      await fetchOrders();
-    } catch (error) {
-      console.error('Error performing bulk action:', error);
-      showSnackbar('Failed to perform bulk action', 'error');
-    }
-  };
-
-  const handleExportCSV = async () => {
-    try {
-      const response = await adminAPI.exportOrders?.();
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `orders_${new Date().toISOString().slice(0,10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      showSnackbar('Orders exported successfully!');
-    } catch (error) {
-      console.error('Error exporting orders:', error);
-      showSnackbar('Failed to export orders', 'error');
-    }
-  };
-
-  // ============================================
-  // FILTER FUNCTIONS
-  // ============================================
-  const getFilteredOrders = () => {
-    let filtered = orders;
-
-    const statusMap = {
-      0: 'all',
-      1: 'pending',
-      2: 'assigned',
-      3: 'accepted',
-      4: 'picked_up',
-      5: 'out_for_delivery',
-      6: 'delivered',
-      7: 'confirmed',
-      8: 'cancelled',
+  const summary = useMemo(() => {
+    const open = orders.filter((o) => !CLOSED.includes(o.status));
+    const todays = open.filter((o) => isToday(o.created_at));
+    return {
+      needsAgent: orders.filter((o) => o.status === 'pending').length,
+      inProgress: orders.filter((o) => IN_PROGRESS.includes(o.status)).length,
+      doneToday: orders.filter((o) => ['delivered', 'confirmed'].includes(o.status) && isToday(o.updated_at)).length,
+      todayCount: todays.length,
+      todayRevenue: todays.reduce((s, o) => s + num(o.total_amount), 0),
     };
-    const tabStatus = statusMap[tabValue];
-    if (tabStatus && tabStatus !== 'all') {
-      filtered = filtered.filter(o => o.status === tabStatus);
-    }
+  }, [orders]);
 
-    if (filterStatus !== 'all') {
-      filtered = filtered.filter(o => o.status === filterStatus);
-    }
+  const filtered = useMemo(() => {
+    const stageDef = PIPELINE.find((p) => p.key === stage) || PIPELINE[0];
+    const term = search.trim().toLowerCase();
+    let cutoff = null;
+    const now = new Date();
+    if (dateRange === 'today') cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (dateRange === 'week') cutoff = new Date(now.getTime() - 7 * 864e5);
+    if (dateRange === 'month') cutoff = new Date(now.getTime() - 30 * 864e5);
 
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(o =>
-        o.order_number?.toLowerCase().includes(term) ||
-        o.customer_name?.toLowerCase().includes(term) ||
-        o.agent_business?.toLowerCase().includes(term) ||
-        o.customer_phone?.includes(term)
-      );
-    }
-
-    if (filterDateRange !== 'all') {
-      const now = new Date();
-      const rangeMap = {
-        today: new Date(now.setHours(0, 0, 0, 0)),
-        week: new Date(now.setDate(now.getDate() - 7)),
-        month: new Date(now.setMonth(now.getMonth() - 1)),
-      };
-      const filterDate = rangeMap[filterDateRange];
-      if (filterDate) {
-        filtered = filtered.filter(o => new Date(o.created_at) >= filterDate);
+    return orders.filter((o) => {
+      if (!stageDef.match(o)) return false;
+      if (cutoff && new Date(o.created_at) < cutoff) return false;
+      if (term) {
+        const hit =
+          o.order_number?.toLowerCase().includes(term) ||
+          o.customer_name?.toLowerCase().includes(term) ||
+          o.agent_business?.toLowerCase().includes(term) ||
+          String(o.customer_phone || '').includes(term);
+        if (!hit) return false;
       }
+      return true;
+    });
+  }, [orders, stage, search, dateRange]);
+
+  // Reset paging/selection whenever the visible set changes shape
+  useEffect(() => { setPage(0); }, [stage, search, dateRange, rowsPerPage]);
+  useEffect(() => { setSelected((sel) => sel.filter((id) => orders.some((o) => o.id === id))); }, [orders]);
+
+  const pageRows = filtered.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
+  const openOrder = orders.find((o) => o.id === openId) || null;
+  const allOnPageSelected = pageRows.length > 0 && pageRows.every((o) => selected.includes(o.id));
+
+  /* ---------- actions ---------- */
+  const changeStatus = async (order, status) => {
+    setBusy(true);
+    try {
+      const res = await adminAPI.updateOrderStatus(order.id, status);
+      if (!ok(res)) throw new Error('Rejected');
+      toast(`${order.order_number} is now ${STATUS[status]?.label.toLowerCase() || status}`);
+      await fetchOrders(true);
+    } catch (err) {
+      console.error('Status update failed:', err);
+      toast(err?.response?.data?.message || 'Could not update the order status', 'error');
+    } finally {
+      setBusy(false);
     }
-
-    return filtered;
   };
 
-  const getStatusChip = (status) => {
-    const config = STATUS_CONFIG[status] || { label: status, color: 'default' };
-    return (
-      <Chip
-        label={config.label}
-        size="small"
-        color={config.color}
-        icon={config.icon}
-        sx={{ fontWeight: 500 }}
-      />
-    );
+  const askStatus = (order, status) => {
+    const closing = CLOSED.includes(status);
+    setConfirm({
+      title: `${NEXT_STEP[order.status]?.to === status ? NEXT_STEP[order.status].label : `Set to ${STATUS[status]?.label}`}?`,
+      text: closing
+        ? `${order.order_number} will be marked ${STATUS[status].label.toLowerCase()}.`
+        : `${order.order_number} will move from ${STATUS[order.status]?.label.toLowerCase()} to ${STATUS[status]?.label.toLowerCase()}.`,
+      danger: closing,
+      run: () => changeStatus(order, status),
+    });
   };
 
-  const getStatusBadge = (status) => {
-    const config = STATUS_CONFIG[status];
-    if (!config) return null;
-    return (
-      <Badge
-        variant="dot"
-        sx={{
-          '& .MuiBadge-badge': {
-            backgroundColor: config.badgeColor,
-            color: config.badgeColor,
-            boxShadow: `0 0 0 2px ${config.badgeColor}40`,
-          },
-        }}
-      />
-    );
+  const submitAssign = async () => {
+    if (!assignFor || !assignAgentId) return;
+    setBusy(true);
+    try {
+      const res = await adminAPI.assignAgent(assignFor.id, assignAgentId);
+      if (!ok(res)) throw new Error('Rejected');
+      toast(`Agent assigned to ${assignFor.order_number}`);
+      setAssignFor(null);
+      await fetchOrders(true);
+    } catch (err) {
+      console.error('Assign failed:', err);
+      toast(err?.response?.data?.message || 'Could not assign the agent', 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const filteredOrders = getFilteredOrders();
-  const totalOrders = orders.length;
-
-  const getStatusCount = (status) => {
-    return orders.filter(o => o.status === status).length;
+  const bulkSet = (status) => {
+    const ids = [...selected];
+    setConfirm({
+      title: `${STATUS[status].label} ${ids.length} order${ids.length > 1 ? 's' : ''}?`,
+      text: 'This changes every selected order at once.',
+      danger: CLOSED.includes(status),
+      run: async () => {
+        setBusy(true);
+        try {
+          if (typeof adminAPI.bulkUpdateOrders !== 'function') {
+            throw new Error('bulkUpdateOrders is missing from services/api.js');
+          }
+          await adminAPI.bulkUpdateOrders(ids, status);
+          toast(`${ids.length} order${ids.length > 1 ? 's' : ''} updated`);
+          setSelected([]);
+          await fetchOrders(true);
+        } catch (err) {
+          console.error('Bulk update failed:', err);
+          toast('Could not update the selected orders', 'error');
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
-  const statusStats = {
-    pending: getStatusCount('pending'),
-    assigned: getStatusCount('assigned'),
-    delivered: getStatusCount('delivered'),
-    confirmed: getStatusCount('confirmed'),
-    cancelled: getStatusCount('cancelled'),
+  const exportCSV = async () => {
+    try {
+      const res = await adminAPI.exportOrders?.();
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `orders_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast('Orders exported');
+    } catch (err) {
+      console.error('Export failed:', err);
+      toast('Could not export orders', 'error');
+    }
   };
 
-  const tabCounts = {
-    all: totalOrders,
-    pending: statusStats.pending,
-    assigned: statusStats.assigned,
-    accepted: getStatusCount('accepted'),
-    picked_up: getStatusCount('picked_up'),
-    out_for_delivery: getStatusCount('out_for_delivery'),
-    delivered: statusStats.delivered,
-    confirmed: statusStats.confirmed,
-    cancelled: statusStats.cancelled,
+  const toggleAll = (checked) => {
+    const ids = pageRows.map((o) => o.id);
+    setSelected((sel) => (checked ? [...new Set([...sel, ...ids])] : sel.filter((id) => !ids.includes(id))));
   };
 
+  /* ---------- render ---------- */
   if (loading) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress sx={{ color: Colors.primary }} />
+      <Box>
+        <Skeleton variant="text" width={260} height={48} />
+        <Grid container spacing={2} sx={{ my: 2 }}>
+          {[0, 1, 2, 3].map((i) => (
+            <Grid item xs={6} md={3} key={i}><Skeleton variant="rounded" height={104} /></Grid>
+          ))}
+        </Grid>
+        <Skeleton variant="rounded" height={420} />
       </Box>
     );
   }
 
   return (
-    <Box sx={{ pb: 4 }}>
-      {/* ============================================ */}
-      {/* HEADER */}
-      {/* ============================================ */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+    <Box sx={{ pb: selected.length ? 10 : 4 }}>
+      {/* Header */}
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
         <Box>
-          <Typography variant="h4" sx={{ fontWeight: 'bold' }}>
-            Order Management
-          </Typography>
+          <Typography variant="h4" sx={{ fontWeight: 700 }}>Orders</Typography>
           <Typography variant="body2" color="text.secondary">
-            Manage all customer orders across the platform
+            {summary.needsAgent > 0
+              ? `${summary.needsAgent} order${summary.needsAgent > 1 ? 's are' : ' is'} waiting for an agent`
+              : 'Every order has an agent'}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={handleOpenCreateDialog}
-            sx={{ bgcolor: Colors.primary }}
-          >
-            Create Order
-          </Button>
-          <Button
-            variant="outlined"
-            startIcon={<Download />}
-            onClick={handleExportCSV}
-            sx={{ borderColor: Colors.primary, color: Colors.primary }}
-          >
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+          <FormControlLabel
+            control={<Switch size="small" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />}
+            label={<Typography variant="body2">Auto-refresh</Typography>}
+          />
+          <Tooltip title="Refresh now">
+            <span>
+              <IconButton onClick={() => fetchOrders(true)} disabled={refreshing}>
+                {refreshing ? <CircularProgress size={20} /> : <Refresh />}
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Button variant="outlined" startIcon={<Download />} onClick={exportCSV}
+            sx={{ borderColor: Colors.primary, color: Colors.primary }}>
             Export
           </Button>
-          <Button
-            variant="outlined"
-            startIcon={<Refresh />}
-            onClick={fetchOrders}
-            sx={{ borderColor: Colors.primary, color: Colors.primary }}
-          >
-            Refresh
+          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}
+            sx={{ bgcolor: Colors.primary, '&:hover': { bgcolor: Colors.primaryDark } }}>
+            New order
           </Button>
         </Box>
       </Box>
 
-      {/* ============================================ */}
-      {/* STATS CARDS */}
-      {/* ============================================ */}
-  
+      {/* Summary */}
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        <Grid item xs={6} md={3}>
+          <Tile label="Needs an agent" value={summary.needsAgent} hint="Click to review"
+            accent={summary.needsAgent ? '#D97706' : Colors.gray[300]} onClick={() => setStage('pending')} />
+        </Grid>
+        <Grid item xs={6} md={3}>
+          <Tile label="On the road" value={summary.inProgress} hint="Assigned to delivered"
+            accent="#2563EB" onClick={() => setStage('out_for_delivery')} />
+        </Grid>
+        <Grid item xs={6} md={3}>
+          <Tile label="Completed today" value={summary.doneToday} hint="Delivered or confirmed"
+            accent="#16A34A" onClick={() => setStage('delivered')} />
+        </Grid>
+        <Grid item xs={6} md={3}>
+          <Tile label="Today's sales" value={money(summary.todayRevenue)}
+            hint={`${summary.todayCount} order${summary.todayCount === 1 ? '' : 's'} placed today`} accent={Colors.primary} />
+        </Grid>
+      </Grid>
 
-      {/* ============================================ */}
-      {/* TABS */}
-      {/* ============================================ */}
-      <Paper sx={{ mb: 3 }}>
-        <Tabs
-          value={tabValue}
-          onChange={(e, v) => setTabValue(v)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{
-            borderBottom: 1,
-            borderColor: 'divider',
-            '& .MuiTab-root': {
-              minHeight: 48,
-              textTransform: 'none',
-              fontWeight: 500,
-            },
-          }}
-        >
-          <Tab label={`All (${tabCounts.all})`} />
-          <Tab label={`Pending (${tabCounts.pending})`} icon={<Pending sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Assigned (${tabCounts.assigned})`} icon={<PersonAdd sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Accepted (${tabCounts.accepted})`} icon={<CheckCircle sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Picked Up (${tabCounts.picked_up})`} icon={<LocalShipping sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Out for Delivery (${tabCounts.out_for_delivery})`} icon={<LocalShipping sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Delivered (${tabCounts.delivered})`} icon={<DoneAll sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Confirmed (${tabCounts.confirmed})`} icon={<CheckCircle sx={{ fontSize: 16 }} />} iconPosition="start" />
-          <Tab label={`Cancelled (${tabCounts.cancelled})`} icon={<Cancel sx={{ fontSize: 16 }} />} iconPosition="start" />
-        </Tabs>
-      </Paper>
-
-      {/* ============================================ */}
-      {/* FILTERS */}
-      {/* ============================================ */}
-      <Paper sx={{ p: 2, mb: 3 }}>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-          <TextField
-            size="small"
-            placeholder="Search orders..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            sx={{ width: 250 }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <Search sx={{ color: Colors.gray[400] }} />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <FormControl size="small" sx={{ minWidth: 130 }}>
-            <InputLabel>Status</InputLabel>
-            <Select
-              value={filterStatus}
-              label="Status"
-              onChange={(e) => setFilterStatus(e.target.value)}
-            >
-              <MenuItem value="all">All Status</MenuItem>
-              {Object.entries(STATUS_CONFIG).map(([key, config]) => (
-                <MenuItem key={key} value={key}>{config.label}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <FormControl size="small" sx={{ minWidth: 130 }}>
-            <InputLabel>Date Range</InputLabel>
-            <Select
-              value={filterDateRange}
-              label="Date Range"
-              onChange={(e) => setFilterDateRange(e.target.value)}
-            >
-              <MenuItem value="all">All Time</MenuItem>
-              <MenuItem value="today">Today</MenuItem>
-              <MenuItem value="week">This Week</MenuItem>
-              <MenuItem value="month">This Month</MenuItem>
-            </Select>
-          </FormControl>
-
-          <Box sx={{ display: 'flex', gap: 1, ml: 'auto', alignItems: 'center' }}>
-            <FormControl size="small" sx={{ minWidth: 150 }}>
-              <InputLabel>Bulk Action</InputLabel>
-              <Select
-                value={bulkAction}
-                label="Bulk Action"
-                onChange={(e) => setBulkAction(e.target.value)}
-                disabled={selectedOrders.length === 0}
-              >
-                <MenuItem value="">Select Action</MenuItem>
-                <MenuItem value="assign">Assign to Agent</MenuItem>
-                <MenuItem value="confirm">Confirm Orders</MenuItem>
-                <MenuItem value="cancel">Cancel Orders</MenuItem>
-              </Select>
-            </FormControl>
+      {/* Pipeline filter */}
+      <Paper variant="outlined" sx={{ mb: 2, p: 0.75, display: 'flex', gap: 0.5, overflowX: 'auto' }}>
+        {PIPELINE.map((p) => {
+          const active = stage === p.key;
+          const empty = counts[p.key] === 0 && p.key !== 'all';
+          return (
             <Button
-              variant="contained"
-              size="small"
-              onClick={handleBulkAction}
-              disabled={!bulkAction || selectedOrders.length === 0}
-              sx={{ bgcolor: Colors.primary }}
+              key={p.key}
+              onClick={() => setStage(p.key)}
+              sx={{
+                flex: '0 0 auto', textTransform: 'none', borderRadius: 1.5, px: 2, py: 1,
+                color: active ? '#fff' : empty ? Colors.gray[400] : 'text.primary',
+                bgcolor: active ? Colors.primary : 'transparent',
+                '&:hover': { bgcolor: active ? Colors.primaryDark : Colors.gray[100] },
+              }}
             >
-              Apply to {selectedOrders.length} orders
+              <Box sx={{ textAlign: 'left' }}>
+                <Typography sx={{ fontWeight: 700, fontSize: 18, lineHeight: 1.1 }}>{counts[p.key]}</Typography>
+                <Typography variant="caption" sx={{ opacity: active ? 0.9 : 0.75 }}>{p.label}</Typography>
+              </Box>
             </Button>
-          </Box>
-
-          <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-            {filteredOrders.length} orders found
-          </Typography>
-        </Box>
+          );
+        })}
       </Paper>
 
-      {/* ============================================ */}
-      {/* ORDERS TABLE */}
-      {/* ============================================ */}
-      <TableContainer component={Paper}>
-        <Table sx={{ minWidth: 1000 }}>
+      {/* Search + date */}
+      <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <TextField
+          size="small" placeholder="Search order number, customer, phone or agent"
+          value={search} onChange={(e) => setSearch(e.target.value)}
+          sx={{ flex: '1 1 320px', maxWidth: 520, bgcolor: '#fff' }}
+          InputProps={{
+            startAdornment: <InputAdornment position="start"><Search sx={{ color: Colors.gray[400] }} /></InputAdornment>,
+            endAdornment: search ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={() => setSearch('')}><Close fontSize="small" /></IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
+        <FormControl size="small" sx={{ minWidth: 150, bgcolor: '#fff' }}>
+          <InputLabel>Placed</InputLabel>
+          <Select value={dateRange} label="Placed" onChange={(e) => setDateRange(e.target.value)}>
+            <MenuItem value="all">Any time</MenuItem>
+            <MenuItem value="today">Today</MenuItem>
+            <MenuItem value="week">Last 7 days</MenuItem>
+            <MenuItem value="month">Last 30 days</MenuItem>
+          </Select>
+        </FormControl>
+        {(stage !== 'all' || search || dateRange !== 'all') && (
+          <Button onClick={() => { setStage('all'); setSearch(''); setDateRange('all'); }}>Clear filters</Button>
+        )}
+      </Box>
+
+      {/* Table */}
+      <TableContainer component={Paper} variant="outlined">
+        <Table sx={{ minWidth: 860 }}>
           <TableHead sx={{ bgcolor: Colors.gray[50] }}>
             <TableRow>
               <TableCell padding="checkbox">
-                <input
-                  type="checkbox"
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedOrders(filteredOrders.map(o => o.id));
-                    } else {
-                      setSelectedOrders([]);
-                    }
-                  }}
-                  checked={selectedOrders.length === filteredOrders.length && filteredOrders.length > 0}
+                <Checkbox
+                  checked={allOnPageSelected}
+                  indeterminate={!allOnPageSelected && pageRows.some((o) => selected.includes(o.id))}
+                  onChange={(e) => toggleAll(e.target.checked)}
                 />
               </TableCell>
-              <TableCell>Order #</TableCell>
+              <TableCell>Order</TableCell>
               <TableCell>Customer</TableCell>
               <TableCell>Agent</TableCell>
-              <TableCell align="right">Amount</TableCell>
+              <TableCell align="right">Total</TableCell>
               <TableCell>Status</TableCell>
-              <TableCell>Date</TableCell>
-              <TableCell align="center">Actions</TableCell>
+              <TableCell align="right">Placed</TableCell>
+              <TableCell />
             </TableRow>
           </TableHead>
           <TableBody>
-            {filteredOrders.length > 0 ? (
-              filteredOrders.map((order) => (
+            {pageRows.map((o) => {
+              const unassigned = !o.agent_id;
+              const stale = o.status === 'pending' && Date.now() - new Date(o.created_at).getTime() > 15 * 60000;
+              return (
                 <TableRow
-                  key={order.id}
-                  hover
-                  selected={selectedOrders.includes(order.id)}
-                  sx={{
-                    '&:hover': { bgcolor: Colors.gray[50] },
-                    bgcolor: order.status === 'pending' ? '#FFF8E1' : 'inherit',
-                  }}
+                  key={o.id} hover onClick={() => setOpenId(o.id)}
+                  selected={selected.includes(o.id)}
+                  sx={{ cursor: 'pointer', '& td': { borderBottomColor: Colors.gray[100] } }}
                 >
-                  <TableCell padding="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={selectedOrders.includes(order.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedOrders([...selectedOrders, order.id]);
-                        } else {
-                          setSelectedOrders(selectedOrders.filter(id => id !== order.id));
-                        }
-                      }}
+                  <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      checked={selected.includes(o.id)}
+                      onChange={(e) => setSelected((sel) => (e.target.checked ? [...sel, o.id] : sel.filter((id) => id !== o.id)))}
                     />
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2" fontWeight={500}>
-                      {order.order_number}
+                    <Typography variant="body2" fontWeight={700}>{o.order_number}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {o.quantity || 1} × {o.product_name || 'Product'}
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Box>
-                      <Typography variant="body2">{order.customer_name || 'N/A'}</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {order.customer_phone}
-                      </Typography>
-                    </Box>
+                    <Typography variant="body2">{o.customer_name || 'N/A'}</Typography>
+                    <Typography variant="caption" color="text.secondary">{o.customer_phone}</Typography>
                   </TableCell>
-                  <TableCell>
-                    {order.agent_business ? (
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <Avatar sx={{ width: 24, height: 24, bgcolor: Colors.primary }}>
-                          <Person sx={{ fontSize: 14 }} />
-                        </Avatar>
-                        <Typography variant="body2">{order.agent_business}</Typography>
-                      </Box>
-                    ) : (
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={() => handleOpenAssign(order)}
-                        sx={{ borderColor: Colors.warning, color: Colors.warning }}
-                      >
-                        Assign Agent
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    {unassigned ? (
+                      <Button size="small" variant="outlined" startIcon={<PersonAddAlt1 />}
+                        onClick={() => { setAssignFor(o); setAssignAgentId(null); }}
+                        sx={{ borderColor: '#D97706', color: '#B45309' }}>
+                        Assign
                       </Button>
+                    ) : (
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Avatar sx={{ width: 26, height: 26, fontSize: 13, bgcolor: Colors.primary }}>
+                          {o.agent_business?.charAt(0) || 'A'}
+                        </Avatar>
+                        <Typography variant="body2">{o.agent_business}</Typography>
+                      </Box>
                     )}
                   </TableCell>
                   <TableCell align="right">
-                    <Typography variant="body2" fontWeight={500} sx={{ color: Colors.primary }}>
-                      KES {Number(order.total_amount).toLocaleString()}
+                    <Typography variant="body2" fontWeight={600}>{money(o.total_amount)}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
+                      {o.payment_method || '–'} · {o.payment_status || '–'}
                     </Typography>
                   </TableCell>
-                  <TableCell>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      {getStatusBadge(order.status)}
-                      {getStatusChip(order.status)}
-                    </Box>
-                  </TableCell>
-                  <TableCell>
-                    <Typography variant="body2">
-                      {new Date(order.created_at).toLocaleDateString()}
+                  <TableCell><StatusChip status={o.status} /></TableCell>
+                  <TableCell align="right">
+                    <Typography variant="body2" sx={{ color: stale ? '#B91C1C' : 'inherit', fontWeight: stale ? 700 : 400 }}>
+                      {timeAgo(o.created_at)}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {new Date(order.created_at).toLocaleTimeString()}
-                    </Typography>
+                    {stale && <Typography variant="caption" sx={{ color: '#B91C1C' }}>Waiting</Typography>}
                   </TableCell>
-                  <TableCell align="center">
-                    <Box sx={{ display: 'flex', justifyContent: 'center', gap: 0.5 }}>
-                      <Tooltip title="View Details">
-                        <IconButton size="small" onClick={() => handleViewOrder(order)}>
-                          <Visibility fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Assign Agent">
-                        <IconButton size="small" onClick={() => handleOpenAssign(order)}>
-                          <PersonAdd fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Update Status">
-                        <IconButton size="small" onClick={() => handleOpenStatusUpdate(order)}>
-                          <Schedule fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </Box>
+                  <TableCell align="right" sx={{ width: 48 }}>
+                    <ChevronRight sx={{ color: Colors.gray[400] }} />
                   </TableCell>
                 </TableRow>
-              ))
-            ) : (
+              );
+            })}
+            {pageRows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
-                  <Typography variant="body2" color="text.secondary">
-                    No orders found matching your criteria
+                <TableCell colSpan={8} align="center" sx={{ py: 8 }}>
+                  <Inbox sx={{ fontSize: 40, color: Colors.gray[300] }} />
+                  <Typography variant="subtitle1" sx={{ mt: 1, fontWeight: 600 }}>
+                    {orders.length === 0 ? 'No orders yet' : 'No orders match these filters'}
                   </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    {orders.length === 0
+                      ? 'Create the first order for a customer.'
+                      : 'Try a different status or clear the search.'}
+                  </Typography>
+                  {orders.length === 0 && (
+                    <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}
+                      sx={{ bgcolor: Colors.primary }}>New order</Button>
+                  )}
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div" count={filtered.length} page={page}
+          onPageChange={(_, p) => setPage(p)}
+          rowsPerPage={rowsPerPage} rowsPerPageOptions={[10, 25, 50, 100]}
+          onRowsPerPageChange={(e) => setRowsPerPage(parseInt(e.target.value, 10))}
+        />
       </TableContainer>
 
-      {/* ============================================ */}
-      {/* VIEW ORDER DIALOG */}
-      {/* ============================================ */}
-      <Dialog open={openViewDialog} onClose={() => setOpenViewDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ bgcolor: Colors.primaryBg }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Typography variant="h6">Order {selectedOrder?.order_number}</Typography>
-              {selectedOrder && getStatusChip(selectedOrder.status)}
-            </Box>
-            <IconButton onClick={() => setOpenViewDialog(false)}>
-              <Close />
-            </IconButton>
-          </Box>
-        </DialogTitle>
+      {/* Bulk bar */}
+      {selected.length > 0 && (
+        <Paper elevation={8} sx={{
+          position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 1200,
+          px: 2.5, py: 1.5, display: 'flex', alignItems: 'center', gap: 2, borderRadius: 3,
+          bgcolor: Colors.gray[900] || '#111827', color: '#fff', maxWidth: 'calc(100vw - 32px)', flexWrap: 'wrap',
+        }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{selected.length} selected</Typography>
+          <Button size="small" variant="contained" color="success" onClick={() => bulkSet('confirmed')}>Confirm</Button>
+          <Button size="small" variant="contained" color="info" onClick={() => bulkSet('delivered')}>Mark delivered</Button>
+          <Button size="small" variant="contained" color="error" onClick={() => bulkSet('cancelled')}>Cancel</Button>
+          <Button size="small" sx={{ color: '#fff' }} onClick={() => setSelected([])}>Clear</Button>
+        </Paper>
+      )}
+
+      {/* Order drawer */}
+      <OrderDrawer
+        order={openOrder}
+        onClose={() => setOpenId(null)}
+        busy={busy}
+        onAssign={(o) => { setAssignFor(o); setAssignAgentId(o.agent_id || null); }}
+        onStatus={askStatus}
+      />
+
+      {/* Assign dialog */}
+      <Dialog open={!!assignFor} onClose={() => !busy && setAssignFor(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>{assignFor?.agent_id ? 'Change agent' : 'Assign an agent'}</DialogTitle>
         <DialogContent>
-          {selectedOrder && (
-            <Box sx={{ mt: 2 }}>
-              <Grid container spacing={3}>
-                <Grid item xs={12} md={6}>
-                  <Paper sx={{ p: 2, bgcolor: Colors.gray[50] }}>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Person sx={{ fontSize: 16 }} /> Customer Info
-                    </Typography>
-                    <Divider sx={{ my: 1 }} />
-                    <Typography variant="body2"><strong>Name:</strong> {selectedOrder.customer_name || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Phone:</strong> {selectedOrder.customer_phone || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Email:</strong> {selectedOrder.customer_email || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Address:</strong> {selectedOrder.delivery_address || 'N/A'}</Typography>
-                    {selectedOrder.delivery_instructions && (
-                      <Typography variant="body2"><strong>Instructions:</strong> {selectedOrder.delivery_instructions}</Typography>
-                    )}
-                  </Paper>
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Paper sx={{ p: 2, bgcolor: Colors.gray[50] }}>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Assignment sx={{ fontSize: 16 }} /> Order Details
-                    </Typography>
-                    <Divider sx={{ my: 1 }} />
-                    <Typography variant="body2"><strong>Product:</strong> {selectedOrder.product_name || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Quantity:</strong> {selectedOrder.quantity || 1}</Typography>
-                    <Typography variant="body2"><strong>Total:</strong> KES {Number(selectedOrder.total_amount).toLocaleString()}</Typography>
-                    <Typography variant="body2"><strong>Payment:</strong> {selectedOrder.payment_status || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Payment Method:</strong> {selectedOrder.payment_method || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Agent:</strong> {selectedOrder.agent_business || 'Unassigned'}</Typography>
-                    <Typography variant="body2"><strong>Created:</strong> {new Date(selectedOrder.created_at).toLocaleString()}</Typography>
-                  </Paper>
-                </Grid>
-              </Grid>
-
-              <Box sx={{ mt: 3 }}>
-                <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 2 }}>
-                  Order Progress
-                </Typography>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                  {ORDER_FLOW.map((step, index) => {
-                    const isActive = selectedOrder.status === step.status;
-                    const isCompleted = ORDER_FLOW.findIndex(s => s.status === selectedOrder.status) >= index;
-                    return (
-                      <React.Fragment key={step.status}>
-                        <Box
-                          sx={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            opacity: isCompleted ? 1 : 0.4,
-                          }}
-                        >
-                          <Box
-                            sx={{
-                              width: 40,
-                              height: 40,
-                              borderRadius: '50%',
-                              bgcolor: isCompleted ? Colors.primary : Colors.gray[200],
-                              color: isCompleted ? 'white' : Colors.gray[400],
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: isActive ? `3px solid ${Colors.primary}` : 'none',
-                            }}
-                          >
-                            {step.icon}
-                          </Box>
-                          <Typography variant="caption" sx={{ mt: 0.5, textAlign: 'center' }}>
-                            {step.label}
-                          </Typography>
-                        </Box>
-                        {index < ORDER_FLOW.length - 1 && (
-                          <Box
-                            sx={{
-                              flex: 1,
-                              height: 2,
-                              bgcolor: isCompleted ? Colors.primary : Colors.gray[200],
-                              minWidth: 20,
-                            }}
-                          />
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
+          <DialogContentText sx={{ mb: 2 }}>
+            {assignFor?.order_number} · {assignFor?.customer_name} · {assignFor?.delivery_address}
+          </DialogContentText>
+          <Autocomplete
+            options={agents}
+            value={agents.find((a) => a.id === assignAgentId) || null}
+            onChange={(_, v) => setAssignAgentId(v?.id || null)}
+            getOptionLabel={(a) => a.business_name || ''}
+            isOptionEqualToValue={(a, b) => a.id === b.id}
+            noOptionsText="No approved agents available"
+            renderOption={(props, a) => (
+              <li {...props} key={a.id}>
+                <Box>
+                  <Typography variant="body2" fontWeight={600}>{a.business_name}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {a.full_name} · {a.phone_number}
+                    {a.is_online ? ' · online' : ' · offline'}
+                  </Typography>
                 </Box>
-              </Box>
-            </Box>
-          )}
+              </li>
+            )}
+            renderInput={(params) => <TextField {...params} label="Agent" autoFocus />}
+          />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpenViewDialog(false)}>Close</Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              setOpenViewDialog(false);
-              handleOpenAssign(selectedOrder);
-            }}
-            sx={{ bgcolor: Colors.primary }}
-          >
-            Assign Agent
-          </Button>
-          <Button
-            variant="outlined"
-            onClick={() => {
-              setOpenViewDialog(false);
-              handleOpenStatusUpdate(selectedOrder);
-            }}
-            sx={{ borderColor: Colors.primary, color: Colors.primary }}
-          >
-            Update Status
+          <Button onClick={() => setAssignFor(null)} disabled={busy}>Cancel</Button>
+          <Button variant="contained" disabled={!assignAgentId || busy} onClick={submitAssign}
+            sx={{ bgcolor: Colors.primary }}>
+            {busy ? 'Assigning…' : 'Assign agent'}
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* ============================================ */}
-      {/* ASSIGN AGENT DIALOG */}
-      {/* ============================================ */}
-      <Dialog open={openAssignDialog} onClose={() => setOpenAssignDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6">Assign Agent to Order</Typography>
-            <IconButton onClick={() => setOpenAssignDialog(false)}>
-              <Close />
-            </IconButton>
-          </Box>
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 2 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Assigning agent to order: <strong>{selectedOrder?.order_number}</strong>
-            </Typography>
-            
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-              Available agents: {agents?.length || 0}
-            </Typography>
-            
-            <FormControl fullWidth>
-              <InputLabel>Select Agent</InputLabel>
-              <Select
-                value={selectedAgent}
-                label="Select Agent"
-                onChange={(e) => setSelectedAgent(e.target.value)}
-                renderValue={(selected) => {
-                  const agent = agents.find(a => a.id === selected);
-                  return agent ? (
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Avatar sx={{ width: 24, height: 24, bgcolor: Colors.primary }}>
-                        <Person sx={{ fontSize: 14 }} />
-                      </Avatar>
-                      {agent.business_name} ({agent.full_name})
-                    </Box>
-                  ) : 'Select Agent';
-                }}
+      {/* Confirm dialog */}
+      <Dialog open={!!confirm} onClose={() => !busy && setConfirm(null)} maxWidth="xs" fullWidth>
+        {confirm && (
+          <>
+            <DialogTitle>{confirm.title}</DialogTitle>
+            <DialogContent><DialogContentText>{confirm.text}</DialogContentText></DialogContent>
+            <DialogActions>
+              <Button onClick={() => setConfirm(null)} disabled={busy}>Go back</Button>
+              <Button
+                variant="contained" color={confirm.danger ? 'error' : 'primary'} disabled={busy}
+                onClick={async () => { await confirm.run(); setConfirm(null); }}
+                sx={confirm.danger ? undefined : { bgcolor: Colors.primary }}
               >
-                {agents && agents.length > 0 ? (
-                  agents
-                    .filter(a => a.is_approved !== false)
-                    .map((agent) => (
-                      <MenuItem key={agent.id} value={agent.id}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 0.5 }}>
-                          <Avatar sx={{ width: 32, height: 32, bgcolor: Colors.primary }}>
-                            {agent.full_name?.charAt(0) || 'A'}
-                          </Avatar>
-                          <Box>
-                            <Typography variant="body2" fontWeight={500}>
-                              {agent.business_name}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {agent.full_name} • {agent.phone_number}
-                            </Typography>
-                          </Box>
-                        </Box>
-                      </MenuItem>
-                    ))
-                ) : (
-                  <MenuItem disabled>
-                    <Typography variant="body2" color="text.secondary">
-                      No agents available. Please add agents first.
-                    </Typography>
-                  </MenuItem>
-                )}
-              </Select>
-            </FormControl>
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenAssignDialog(false)}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={() => handleAssignAgent(selectedOrder?.id, selectedAgent)}
-            sx={{ bgcolor: Colors.primary }}
-            disabled={!selectedAgent || updating}
-          >
-            {updating ? <CircularProgress size={24} /> : 'Assign Agent'}
-          </Button>
-        </DialogActions>
+                {busy ? 'Working…' : 'Confirm'}
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
 
-      {/* ============================================ */}
-      {/* UPDATE STATUS DIALOG */}
-      {/* ============================================ */}
-      <Dialog open={openStatusDialog} onClose={() => setOpenStatusDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Update Order Status</DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 2 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Update status for order: <strong>{selectedOrder?.order_number}</strong>
-            </Typography>
-            <FormControl fullWidth>
-              <InputLabel>New Status</InputLabel>
-              <Select
-                value={newStatus}
-                label="New Status"
-                onChange={(e) => setNewStatus(e.target.value)}
-              >
-                {Object.entries(STATUS_CONFIG).map(([key, config]) => (
-                  <MenuItem key={key} value={key}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      {config.icon}
-                      {config.label}
-                    </Box>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenStatusDialog(false)}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={() => handleUpdateStatus(selectedOrder?.id, newStatus)}
-            sx={{ bgcolor: Colors.primary }}
-            disabled={!newStatus || newStatus === selectedOrder?.status || updating}
-          >
-            {updating ? <CircularProgress size={24} /> : 'Update Status'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <CreateOrderDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={async () => { toast('Order created'); await fetchOrders(true); }}
+        onError={(m) => toast(m, 'error')}
+      />
 
-      {/* ============================================ */}
-      {/* CREATE ORDER DIALOG */}
-      {/* ============================================ */}
-      <Dialog 
-        open={openCreateDialog} 
-        onClose={() => setOpenCreateDialog(false)} 
-        maxWidth="md" 
-        fullWidth
-      >
-        <DialogTitle>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6">Create Order for Customer</Typography>
-            <IconButton onClick={() => setOpenCreateDialog(false)}>
-              <Close />
-            </IconButton>
-          </Box>
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 2 }}>
-            <Grid container spacing={3}>
-              {/* Customer Selection - ✅ FIXED: debounced, race-safe, not re-filtered by MUI */}
-              <Grid item xs={12}>
-                <Autocomplete
-                  options={customers}
-                  loading={customerSearchLoading}
-                  // 🔑 Customers are already filtered server-side by search term.
-                  // Without this, MUI re-filters `options` against the current inputValue
-                  // using getOptionLabel, which can silently drop valid server results
-                  // (casing, phone formatting, partial-name matches, etc).
-                  filterOptions={(x) => x}
-                  value={selectedCustomer}
-                  onChange={(e, newValue) => {
-                    console.log('🔄 Customer selected:', newValue);
-                    setSelectedCustomer(newValue);
-                    setCreateForm({ ...createForm, customer_id: newValue?.id || '' });
-                  }}
-                  onInputChange={(event, newInputValue, reason) => {
-                    console.log('📝 Input changed:', newInputValue, 'reason:', reason);
-                    setCustomerSearch(newInputValue);
-                    if (reason === 'input') {
-                      searchCustomersForCreate(newInputValue);
-                    }
-                  }}
-                  getOptionLabel={(option) => {
-                    if (typeof option === 'string') return option;
-                    return option ? `${option.full_name} (${option.phone_number})` : '';
-                  }}
-                  isOptionEqualToValue={(option, value) => {
-                    if (!option || !value) return false;
-                    return option.id === value.id;
-                  }}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Search Customer"
-                      required
-                      placeholder="Type customer name or phone..."
-                      InputProps={{
-                        ...params.InputProps,
-                        endAdornment: (
-                          <>
-                            {customerSearchLoading ? (
-                              <CircularProgress color="inherit" size={18} />
-                            ) : null}
-                            {params.InputProps.endAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                  noOptionsText={
-                    customerSearch.length < 2
-                      ? 'Type at least 2 characters'
-                      : 'No customers found. Try a different search.'
-                  }
-                />
-              </Grid>
-
-              {/* Product Selection */}
-              <Grid item xs={12} md={6}>
-                <Autocomplete
-                  options={products}
-                  value={selectedProduct}
-                  onChange={(e, newValue) => {
-                    setSelectedProduct(newValue);
-                    setCreateForm({ ...createForm, product_id: newValue?.id || '' });
-                  }}
-                  getOptionLabel={(option) => `${option.brand_name} - ${option.name} (KES ${option.base_price})`}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Select Product"
-                      required
-                      placeholder="Search products..."
-                    />
-                  )}
-                />
-              </Grid>
-
-              {/* Quantity */}
-              <Grid item xs={12} md={3}>
-                <TextField
-                  fullWidth
-                  label="Quantity"
-                  type="number"
-                  required
-                  value={createForm.quantity}
-                  onChange={(e) => setCreateForm({ ...createForm, quantity: parseInt(e.target.value) || 1 })}
-                  inputProps={{ min: 1 }}
-                />
-              </Grid>
-
-              {/* Delivery Fee */}
-              <Grid item xs={12} md={3}>
-                <TextField
-                  fullWidth
-                  label="Delivery Fee (KES)"
-                  type="number"
-                  value={createForm.delivery_fee}
-                  onChange={(e) => setCreateForm({ ...createForm, delivery_fee: parseFloat(e.target.value) || 0 })}
-                  inputProps={{ min: 0 }}
-                />
-              </Grid>
-
-              {/* Agent Assignment (Optional) */}
-              <Grid item xs={12} md={6}>
-                <Autocomplete
-                  options={agentList}
-                  value={selectedAgentForOrder}
-                  onChange={(e, newValue) => {
-                    setSelectedAgentForOrder(newValue);
-                    setCreateForm({ ...createForm, agent_id: newValue?.id || '' });
-                  }}
-                  getOptionLabel={(option) => `${option.business_name} (${option.full_name})`}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Assign Agent (Optional)"
-                      placeholder="Select agent..."
-                    />
-                  )}
-                />
-              </Grid>
-
-              {/* Payment Method */}
-              <Grid item xs={12} md={6}>
-                <FormControl fullWidth>
-                  <InputLabel>Payment Method</InputLabel>
-                  <Select
-                    value={createForm.payment_method}
-                    label="Payment Method"
-                    onChange={(e) => setCreateForm({ ...createForm, payment_method: e.target.value })}
-                  >
-                    <MenuItem value="cash">Cash on Delivery</MenuItem>
-                    <MenuItem value="mpesa">M-PESA</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-
-              {/* Delivery Address */}
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  label="Delivery Address"
-                  required
-                  multiline
-                  rows={2}
-                  value={createForm.delivery_address}
-                  onChange={(e) => setCreateForm({ ...createForm, delivery_address: e.target.value })}
-                  placeholder="Enter complete delivery address"
-                />
-              </Grid>
-
-              {/* Special Instructions */}
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  label="Special Instructions"
-                  multiline
-                  rows={2}
-                  value={createForm.special_instructions}
-                  onChange={(e) => setCreateForm({ ...createForm, special_instructions: e.target.value })}
-                  placeholder="Any special delivery instructions..."
-                />
-              </Grid>
-
-              {/* Order Summary */}
-              <Grid item xs={12}>
-                <Card sx={{ bgcolor: '#F5F5F5' }}>
-                  <CardContent>
-                    <Typography variant="subtitle2" fontWeight="bold" sx={{ mb: 2 }}>
-                      Order Summary
-                    </Typography>
-                    <Grid container spacing={2}>
-                      <Grid item xs={4}>
-                        <Typography variant="caption" color="text.secondary">Product</Typography>
-                        <Typography variant="body2">
-                          {selectedProduct ? `${selectedProduct.brand_name} - ${selectedProduct.name}` : 'Not selected'}
-                        </Typography>
-                      </Grid>
-                      <Grid item xs={4}>
-                        <Typography variant="caption" color="text.secondary">Quantity</Typography>
-                        <Typography variant="body2">{createForm.quantity}</Typography>
-                      </Grid>
-                      <Grid item xs={4}>
-                        <Typography variant="caption" color="text.secondary">Unit Price</Typography>
-                        <Typography variant="body2">
-                          KES {selectedProduct ? parseFloat(selectedProduct.base_price).toLocaleString() : '0'}
-                        </Typography>
-                      </Grid>
-                      <Grid item xs={12}>
-                        <Divider sx={{ my: 1 }} />
-                      </Grid>
-                      <Grid item xs={6}>
-                        <Typography variant="caption" color="text.secondary">Subtotal</Typography>
-                        <Typography variant="body2">
-                          KES {selectedProduct ? (parseFloat(selectedProduct.base_price) * createForm.quantity).toLocaleString() : '0'}
-                        </Typography>
-                      </Grid>
-                      <Grid item xs={6}>
-                        <Typography variant="caption" color="text.secondary">Delivery Fee</Typography>
-                        <Typography variant="body2">KES {parseFloat(createForm.delivery_fee).toLocaleString()}</Typography>
-                      </Grid>
-                      <Grid item xs={12}>
-                        <Typography variant="h6" sx={{ color: Colors.primary }}>
-                          Total: KES {calculateTotal().toLocaleString()}
-                        </Typography>
-                      </Grid>
-                    </Grid>
-                  </CardContent>
-                </Card>
-              </Grid>
-            </Grid>
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenCreateDialog(false)}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={handleCreateOrder}
-            disabled={createLoading}
-            sx={{ bgcolor: Colors.primary }}
-          >
-            {createLoading ? <CircularProgress size={24} color="inherit" /> : 'Create Order'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* ============================================ */}
-      {/* SNACKBAR */}
-      {/* ============================================ */}
       <Snackbar
-        open={snackbar.open}
-        autoHideDuration={4000}
-        onClose={() => setSnackbar({ ...snackbar, open: false })}
+        open={snack.open} autoHideDuration={4000}
+        onClose={() => setSnack((s) => ({ ...s, open: false }))}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert onClose={() => setSnackbar({ ...snackbar, open: false })} severity={snackbar.severity} sx={{ width: '100%' }}>
-          {snackbar.message}
+        <Alert severity={snack.severity} variant="filled" onClose={() => setSnack((s) => ({ ...s, open: false }))}>
+          {snack.message}
         </Alert>
       </Snackbar>
     </Box>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Order drawer                                                        */
+/* ------------------------------------------------------------------ */
+function Section({ title, children }) {
+  return (
+    <Box sx={{ mb: 3 }}>
+      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>{title}</Typography>
+      {children}
+    </Box>
+  );
+}
+
+function Row({ label, children }) {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, py: 0.5 }}>
+      <Typography variant="body2" color="text.secondary">{label}</Typography>
+      <Typography variant="body2" component="div" sx={{ textAlign: 'right', fontWeight: 500 }}>{children}</Typography>
+    </Box>
+  );
+}
+
+function OrderDrawer({ order, onClose, busy, onAssign, onStatus }) {
+  const [override, setOverride] = useState('');
+  useEffect(() => { setOverride(''); }, [order?.id, order?.status]);
+
+  const closed = order && CLOSED.includes(order.status);
+  const step = order ? FLOW.indexOf(order.status) : -1;
+  const next = order && NEXT_STEP[order.status];
+
+  return (
+    <Drawer anchor="right" open={!!order} onClose={onClose}
+      PaperProps={{ sx: { width: { xs: '100%', sm: 460 } } }}>
+      {order && (
+        <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          <Box sx={{ p: 2.5, borderBottom: `1px solid ${Colors.gray[200]}`, display: 'flex', justifyContent: 'space-between' }}>
+            <Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>{order.order_number}</Typography>
+                <StatusChip status={order.status} />
+              </Box>
+              <Typography variant="body2" color="text.secondary">
+                Placed {fmtDateTime(order.created_at)} ({timeAgo(order.created_at)})
+              </Typography>
+            </Box>
+            <IconButton onClick={onClose}><Close /></IconButton>
+          </Box>
+
+          <Box sx={{ p: 2.5, flex: 1, overflowY: 'auto' }}>
+            {/* Primary action */}
+            {!closed && (
+              <Box sx={{ mb: 3 }}>
+                {order.status === 'pending' && (
+                  <Button fullWidth size="large" variant="contained" startIcon={<PersonAddAlt1 />}
+                    onClick={() => onAssign(order)} sx={{ bgcolor: Colors.primary }}>
+                    Assign an agent
+                  </Button>
+                )}
+                {order.status === 'assigned' && (
+                  <Alert severity="info" action={<Button size="small" onClick={() => onAssign(order)}>Change</Button>}>
+                    Waiting for {order.agent_business} to accept.
+                  </Alert>
+                )}
+                {next && (
+                  <Button fullWidth size="large" variant="contained" disabled={busy}
+                    onClick={() => onStatus(order, next.to)} sx={{ bgcolor: Colors.primary }}>
+                    {next.label}
+                  </Button>
+                )}
+              </Box>
+            )}
+            {closed && <Alert severity="error" sx={{ mb: 3 }}>This order was {STATUS[order.status].label.toLowerCase()}.</Alert>}
+
+            {/* Customer */}
+            <Section title="Customer">
+              <Typography variant="body1" fontWeight={600}>{order.customer_name || 'N/A'}</Typography>
+              {order.customer_phone && (
+                <Link href={`tel:${order.customer_phone}`} underline="hover"
+                  sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                  <Phone sx={{ fontSize: 16 }} /> {order.customer_phone}
+                </Link>
+              )}
+              <Box sx={{ display: 'flex', gap: 0.5, mt: 1, color: 'text.secondary' }}>
+                <PlaceOutlined sx={{ fontSize: 18, mt: '2px' }} />
+                <Typography variant="body2">{order.delivery_address || 'No address given'}</Typography>
+              </Box>
+              {order.delivery_instructions && (
+                <Alert severity="warning" icon={false} sx={{ mt: 1.5, py: 0 }}>{order.delivery_instructions}</Alert>
+              )}
+            </Section>
+
+            {/* Items */}
+            <Section title="Order">
+              <Row label="Product">{order.product_name || 'N/A'}</Row>
+              <Row label="Quantity">{order.quantity || 1}</Row>
+              <Row label="Unit price">{money(order.unit_price)}</Row>
+              <Divider sx={{ my: 1 }} />
+              <Row label="Total"><Box component="span" sx={{ fontSize: 16, fontWeight: 700 }}>{money(order.total_amount)}</Box></Row>
+              <Row label="Payment"><Box component="span" sx={{ textTransform: 'capitalize' }}>{order.payment_method || '–'} · {order.payment_status || '–'}</Box></Row>
+            </Section>
+
+            {/* Agent */}
+            <Section title="Agent">
+              {order.agent_id ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    <Avatar sx={{ bgcolor: Colors.primary }}>{order.agent_business?.charAt(0)}</Avatar>
+                    <Typography variant="body2" fontWeight={600}>{order.agent_business}</Typography>
+                  </Box>
+                  {!closed && <Button size="small" onClick={() => onAssign(order)}>Change</Button>}
+                </Box>
+              ) : (
+                <Typography variant="body2" color="text.secondary">No agent assigned yet.</Typography>
+              )}
+            </Section>
+
+            {/* Progress */}
+            {!closed && step >= 0 && (
+              <Section title="Progress">
+                <Stepper activeStep={step} orientation="vertical" sx={{ '& .MuiStepConnector-line': { minHeight: 10 } }}>
+                  {FLOW.map((s) => (
+                    <Step key={s}>
+                      <StepLabel
+                        StepIconProps={{ sx: { '&.Mui-active, &.Mui-completed': { color: Colors.primary } } }}
+                      >
+                        {STATUS[s].label}
+                      </StepLabel>
+                    </Step>
+                  ))}
+                </Stepper>
+              </Section>
+            )}
+
+            {/* Manual override */}
+            <Section title="Set status manually">
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>Status</InputLabel>
+                  <Select value={override} label="Status" onChange={(e) => setOverride(e.target.value)}>
+                    {Object.entries(STATUS).filter(([k]) => k !== order.status).map(([k, v]) => (
+                      <MenuItem key={k} value={k}>
+                        <FiberManualRecord sx={{ fontSize: 10, mr: 1, color: v.color }} />{v.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <Button variant="outlined" disabled={!override || busy}
+                  color={CLOSED.includes(override) ? 'error' : 'primary'}
+                  onClick={() => onStatus(order, override)}>
+                  Apply
+                </Button>
+              </Box>
+            </Section>
+          </Box>
+        </Box>
+      )}
+    </Drawer>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Create order dialog                                                 */
+/* ------------------------------------------------------------------ */
+const BLANK = {
+  quantity: 1, delivery_fee: 100, delivery_address: '',
+  special_instructions: '', payment_method: 'cash',
+};
+
+function CreateOrderDialog({ open, onClose, onCreated, onError }) {
+  const [form, setForm] = useState(BLANK);
+  const [customer, setCustomer] = useState(null);
+  const [product, setProduct] = useState(null);
+  const [agent, setAgent] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [agentOptions, setAgentOptions] = useState([]);
+  const [customerOptions, setCustomerOptions] = useState([]);
+  const [customerInput, setCustomerInput] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const reqId = useRef(0);
+
+  // Reset and load lookups every time the dialog opens
+  useEffect(() => {
+    if (!open) return;
+    setForm(BLANK); setCustomer(null); setProduct(null); setAgent(null);
+    setCustomerOptions([]); setCustomerInput('');
+    (async () => {
+      try { setProducts(unwrap(await adminAPI.getProductsList())); }
+      catch (e) { console.error(e); onError('Could not load products'); }
+      try { setAgentOptions(unwrap(await adminAPI.getAgentsList())); }
+      catch (e) { console.error(e); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Debounced, race-safe customer search
+  useEffect(() => {
+    if (!open) return undefined;
+    const term = customerInput.trim();
+    if (term.length < 2 || (customer && customerInput === `${customer.full_name} (${customer.phone_number})`)) {
+      setCustomerOptions(customer ? [customer] : []);
+      setSearching(false);
+      return undefined;
+    }
+    setSearching(true);
+    const id = ++reqId.current;
+    const t = setTimeout(async () => {
+      try {
+        const rows = unwrap(await adminAPI.getCustomersList(term));
+        if (id === reqId.current) setCustomerOptions(rows);
+      } catch (e) {
+        console.error(e);
+        if (id === reqId.current) setCustomerOptions([]);
+      } finally {
+        if (id === reqId.current) setSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerInput, open]);
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const subtotal = product ? num(product.base_price) * form.quantity : 0;
+  const total = subtotal + num(form.delivery_fee);
+  const canSubmit = customer && product && form.delivery_address.trim() && form.quantity >= 1;
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const res = await adminAPI.createOrderForCustomer({
+        customer_id: customer.id,
+        product_id: product.id,
+        agent_id: agent?.id || '',
+        quantity: form.quantity,
+        delivery_fee: form.delivery_fee,
+        delivery_address: form.delivery_address.trim(),
+        special_instructions: form.special_instructions.trim(),
+        payment_method: form.payment_method,
+        payment_status: 'pending',
+      });
+      if (!ok(res)) throw new Error('Rejected');
+      onClose();
+      await onCreated();
+    } catch (err) {
+      console.error('Create order failed:', err);
+      onError(err?.response?.data?.message || 'Could not create the order');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={() => !saving && onClose()} maxWidth="md" fullWidth>
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        New order
+        <IconButton onClick={onClose} disabled={saving}><Close /></IconButton>
+      </DialogTitle>
+      <DialogContent dividers>
+        <Grid container spacing={3}>
+          <Grid item xs={12} md={7}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+              <Autocomplete
+                options={customerOptions}
+                loading={searching}
+                filterOptions={(x) => x}
+                value={customer}
+                onChange={(_, v) => setCustomer(v)}
+                inputValue={customerInput}
+                onInputChange={(_, v) => setCustomerInput(v)}
+                getOptionLabel={(o) => (o ? `${o.full_name} (${o.phone_number})` : '')}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                noOptionsText={customerInput.trim().length < 2 ? 'Type at least 2 characters' : 'No customers found'}
+                renderInput={(p) => <TextField {...p} required label="Customer" placeholder="Name or phone number" />}
+              />
+              <Autocomplete
+                options={products}
+                value={product}
+                onChange={(_, v) => setProduct(v)}
+                getOptionLabel={(o) => (o ? `${o.brand_name} ${o.name}` : '')}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                renderOption={(props, o) => (
+                  <li {...props} key={o.id}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                      <span>{o.brand_name} {o.name}</span>
+                      <Typography variant="body2" color="text.secondary">{money(o.base_price)}</Typography>
+                    </Box>
+                  </li>
+                )}
+                renderInput={(p) => <TextField {...p} required label="Product" />}
+              />
+              <Box sx={{ display: 'flex', gap: 2 }}>
+                <TextField label="Quantity" type="number" required fullWidth value={form.quantity}
+                  onChange={(e) => set({ quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                  inputProps={{ min: 1 }} />
+                <TextField label="Delivery fee (KES)" type="number" fullWidth value={form.delivery_fee}
+                  onChange={(e) => set({ delivery_fee: Math.max(0, parseFloat(e.target.value) || 0) })}
+                  inputProps={{ min: 0 }} />
+              </Box>
+              <TextField label="Delivery address" required multiline rows={2} value={form.delivery_address}
+                onChange={(e) => set({ delivery_address: e.target.value })}
+                placeholder="Estate, street, house number, landmark" />
+              <TextField label="Notes for the agent" multiline rows={2} value={form.special_instructions}
+                onChange={(e) => set({ special_instructions: e.target.value })} />
+            </Box>
+          </Grid>
+
+          <Grid item xs={12} md={5}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+              <Autocomplete
+                options={agentOptions}
+                value={agent}
+                onChange={(_, v) => setAgent(v)}
+                getOptionLabel={(o) => (o ? o.business_name : '')}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                renderInput={(p) => <TextField {...p} label="Agent (optional)" helperText="Leave empty to assign later" />}
+              />
+              <FormControl fullWidth>
+                <InputLabel>Payment</InputLabel>
+                <Select value={form.payment_method} label="Payment" onChange={(e) => set({ payment_method: e.target.value })}>
+                  <MenuItem value="cash">Cash on delivery</MenuItem>
+                  <MenuItem value="mpesa">M-PESA</MenuItem>
+                </Select>
+              </FormControl>
+
+              <Paper variant="outlined" sx={{ p: 2, bgcolor: Colors.gray[50] }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>Summary</Typography>
+                <Row label={product ? `${form.quantity} × ${product.name}` : 'Product'}>{money(subtotal)}</Row>
+                <Row label="Delivery">{money(form.delivery_fee)}</Row>
+                <Divider sx={{ my: 1 }} />
+                <Row label="Total">
+                  <Box component="span" sx={{ fontSize: 18, fontWeight: 700, color: Colors.primary }}>{money(total)}</Box>
+                </Row>
+              </Paper>
+            </Box>
+          </Grid>
+        </Grid>
+      </DialogContent>
+      <DialogActions sx={{ p: 2 }}>
+        <Button onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="contained" onClick={submit} disabled={!canSubmit || saving} sx={{ bgcolor: Colors.primary }}>
+          {saving ? 'Creating…' : 'Create order'}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
