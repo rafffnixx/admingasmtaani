@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -21,6 +21,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogContentText,
   DialogActions,
   Snackbar,
   Alert,
@@ -42,26 +43,71 @@ import {
   Visibility,
   AttachMoney,
   Person,
-  Phone,
-  CalendarToday,
-  History,
   Settings,
-  Download,
+  Payments,
 } from '@mui/icons-material';
 import { Colors } from '../utils/colors';
 import { adminAPI } from '../services/api';
 
+const num = (v) => Number(v) || 0;
+const money = (v) => `KES ${Math.round(num(v)).toLocaleString()}`;
+const fmtDate = (v, withTime = false) => {
+  if (!v) return '–';
+  const d = new Date(v);
+  if (isNaN(d)) return '–';
+  return withTime ? d.toLocaleString() : d.toLocaleDateString();
+};
+
+// 'completed' / 'processing' / 'failed' kept so older rows still display
+const PAID_STATUSES = ['paid', 'completed'];
+const AWAITING_PAYMENT = ['approved', 'processing'];
+const REJECTED_STATUSES = ['rejected', 'failed'];
+
+const STATUS_COLORS = {
+  pending: 'warning',
+  approved: 'info',
+  processing: 'info',
+  paid: 'success',
+  completed: 'success',
+  rejected: 'error',
+  failed: 'error',
+};
+
+const STATUS_LABELS = {
+  approved: 'Approved – awaiting payment',
+  processing: 'Processing',
+};
+
+const ACTIONS = {
+  approved: {
+    title: 'Approve withdrawal?',
+    text: 'This marks the request as approved. It does not send any money yet.',
+    success: 'Withdrawal approved',
+  },
+  paid: {
+    title: 'Mark as paid?',
+    text: 'Only do this after the money has actually been sent to the agent.',
+    success: 'Withdrawal marked as paid',
+  },
+  rejected: {
+    title: 'Reject withdrawal?',
+    text: 'The agent will see this request as rejected.',
+    success: 'Withdrawal rejected',
+  },
+};
+
 export default function Withdrawals() {
   const [withdrawals, setWithdrawals] = useState([]);
-  const [filteredWithdrawals, setFilteredWithdrawals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [processing, setProcessing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [tabValue, setTabValue] = useState(0);
   const [selectedWithdrawal, setSelectedWithdrawal] = useState(null);
   const [openViewDialog, setOpenViewDialog] = useState(false);
   const [openSettingsDialog, setOpenSettingsDialog] = useState(false);
+  const [confirm, setConfirm] = useState(null); // { withdrawal, status }
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const [tabValue, setTabValue] = useState(0);
-  const [filterStatus, setFilterStatus] = useState('all');
   const [settings, setSettings] = useState({
     min_withdrawal: 100,
     processing_fee: 0,
@@ -73,17 +119,22 @@ export default function Withdrawals() {
     fetchSettings();
   }, []);
 
+  const showSnackbar = (message, severity = 'success') =>
+    setSnackbar({ open: true, message, severity });
+
   const fetchWithdrawals = async () => {
     setLoading(true);
     try {
       const response = await adminAPI.getWithdrawals();
-      const data = response.data || [];
-      setWithdrawals(data);
-      setFilteredWithdrawals(data);
+      const rows = Array.isArray(response?.data)
+        ? response.data
+        : Array.isArray(response)
+        ? response
+        : [];
+      setWithdrawals(rows);
     } catch (error) {
       console.error('Error fetching withdrawals:', error);
       setWithdrawals([]);
-      setFilteredWithdrawals([]);
       showSnackbar('Failed to fetch withdrawals', 'error');
     } finally {
       setLoading(false);
@@ -93,11 +144,12 @@ export default function Withdrawals() {
   const fetchSettings = async () => {
     try {
       const response = await adminAPI.getSettings?.();
-      if (response?.data) {
+      const s = response?.data;
+      if (s) {
         setSettings({
-          min_withdrawal: response.data.min_withdrawal || 100,
-          processing_fee: response.data.processing_fee || 0,
-          auto_pay_schedule: response.data.auto_pay_schedule || 'daily',
+          min_withdrawal: s.min_withdrawal ?? 100,
+          processing_fee: s.processing_fee ?? 0,
+          auto_pay_schedule: s.auto_pay_schedule || 'daily',
         });
       }
     } catch (error) {
@@ -105,52 +157,60 @@ export default function Withdrawals() {
     }
   };
 
-  const showSnackbar = (message, severity = 'success') => {
-    setSnackbar({ open: true, message, severity });
-  };
+  const agentPhone = (w) => w.agent_phone || w.phone_number || 'N/A';
 
-  const handleSearch = (term) => {
-    setSearchTerm(term);
-    applyFilters(term, filterStatus);
-  };
+  // Filters are derived from state so they survive refreshes and actions
+  const visibleWithdrawals = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return withdrawals.filter((w) => {
+      if (term) {
+        const hit =
+          w.agent_name?.toLowerCase().includes(term) ||
+          String(w.agent_phone || w.phone_number || '').includes(term);
+        if (!hit) return false;
+      }
+      if (filterStatus !== 'all' && w.status !== filterStatus) return false;
+      if (tabValue === 1 && w.status !== 'pending') return false;
+      if (tabValue === 2 && !AWAITING_PAYMENT.includes(w.status)) return false;
+      if (tabValue === 3 && !PAID_STATUSES.includes(w.status)) return false;
+      if (tabValue === 4 && !REJECTED_STATUSES.includes(w.status)) return false;
+      return true;
+    });
+  }, [withdrawals, searchTerm, filterStatus, tabValue]);
 
-  const handleFilterStatus = (status) => {
-    setFilterStatus(status);
-    applyFilters(searchTerm, status);
-  };
+  const stats = useMemo(() => {
+    const sum = (list) => list.reduce((acc, w) => acc + num(w.amount), 0);
+    const pending = withdrawals.filter((w) => w.status === 'pending');
+    const awaiting = withdrawals.filter((w) => AWAITING_PAYMENT.includes(w.status));
+    const paid = withdrawals.filter((w) => PAID_STATUSES.includes(w.status));
+    return {
+      total: withdrawals.length,
+      pendingCount: pending.length,
+      pendingAmount: sum(pending),
+      awaitingCount: awaiting.length,
+      awaitingAmount: sum(awaiting),
+      paidAmount: sum(paid),
+    };
+  }, [withdrawals]);
 
-  const applyFilters = (search, status) => {
-    let filtered = withdrawals;
+  const askConfirm = (withdrawal, status) => setConfirm({ withdrawal, status });
 
-    if (search) {
-      filtered = filtered.filter(w =>
-        w.agent_name?.toLowerCase().includes(search.toLowerCase()) ||
-        w.phone_number?.includes(search) ||
-        w.agent_phone?.includes(search)
-      );
-    }
-
-    if (status !== 'all') {
-      filtered = filtered.filter(w => w.status === status);
-    }
-
-    setFilteredWithdrawals(filtered);
-  };
-
-  const handleProcess = async (id, status) => {
+  const runAction = async () => {
+    if (!confirm) return;
+    const { withdrawal, status } = confirm;
+    setProcessing(true);
     try {
-      await adminAPI.processWithdrawal(id, status);
-      showSnackbar(`Withdrawal ${status} successfully!`);
-      fetchWithdrawals();
+      await adminAPI.processWithdrawal(withdrawal.id, status);
+      showSnackbar(ACTIONS[status].success);
+      setConfirm(null);
+      setOpenViewDialog(false);
+      await fetchWithdrawals();
     } catch (error) {
       console.error('Error processing withdrawal:', error);
-      showSnackbar('Failed to process withdrawal', 'error');
+      showSnackbar('Failed to update withdrawal', 'error');
+    } finally {
+      setProcessing(false);
     }
-  };
-
-  const handleViewWithdrawal = (withdrawal) => {
-    setSelectedWithdrawal(withdrawal);
-    setOpenViewDialog(true);
   };
 
   const handleSaveSettings = async () => {
@@ -164,30 +224,62 @@ export default function Withdrawals() {
     }
   };
 
-  const getStatusChip = (status) => {
-    const colors = {
-      pending: 'warning',
-      processing: 'info',
-      completed: 'success',
-      failed: 'error',
-      rejected: 'error',
-    };
-    return <Chip label={status} size="small" color={colors[status] || 'default'} />;
-  };
+  const getStatusChip = (status) => (
+    <Chip
+      label={STATUS_LABELS[status] || status}
+      size="small"
+      color={STATUS_COLORS[status] || 'default'}
+      sx={{ textTransform: 'capitalize' }}
+    />
+  );
 
-  const getTabWithdrawals = () => {
-    if (tabValue === 0) return filteredWithdrawals;
-    if (tabValue === 1) return filteredWithdrawals.filter(w => w.status === 'pending');
-    if (tabValue === 2) return filteredWithdrawals.filter(w => w.status === 'completed');
-    if (tabValue === 3) return filteredWithdrawals.filter(w => ['failed', 'rejected'].includes(w.status));
-    return filteredWithdrawals;
-  };
-
-  const stats = {
-    total: withdrawals.length,
-    pending: withdrawals.filter(w => w.status === 'pending').length,
-    completed: withdrawals.filter(w => w.status === 'completed').length,
-    totalAmount: withdrawals.reduce((sum, w) => sum + (w.amount || 0), 0),
+  const renderActions = (w, { large = false } = {}) => {
+    const size = large ? 'medium' : 'small';
+    if (w.status === 'pending') {
+      return large ? (
+        <Box sx={{ mt: 3, display: 'flex', gap: 2 }}>
+          <Button variant="contained" color="success" startIcon={<CheckCircle />} onClick={() => askConfirm(w, 'approved')}>
+            Approve
+          </Button>
+          <Button variant="contained" color="error" startIcon={<Cancel />} onClick={() => askConfirm(w, 'rejected')}>
+            Reject
+          </Button>
+        </Box>
+      ) : (
+        <>
+          <Tooltip title="Approve">
+            <IconButton size={size} color="success" onClick={() => askConfirm(w, 'approved')}>
+              <CheckCircle fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Reject">
+            <IconButton size={size} color="error" onClick={() => askConfirm(w, 'rejected')}>
+              <Cancel fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
+      );
+    }
+    if (AWAITING_PAYMENT.includes(w.status)) {
+      return large ? (
+        <Button
+          variant="contained"
+          color="success"
+          startIcon={<Payments />}
+          sx={{ mt: 3 }}
+          onClick={() => askConfirm(w, 'paid')}
+        >
+          Mark as Paid
+        </Button>
+      ) : (
+        <Tooltip title="Mark as Paid">
+          <IconButton size={size} color="success" onClick={() => askConfirm(w, 'paid')}>
+            <Payments fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      );
+    }
+    return null;
   };
 
   if (loading) {
@@ -227,32 +319,44 @@ export default function Withdrawals() {
 
       {/* Stats Cards */}
       <Grid container spacing={3} sx={{ mb: 4 }}>
-        <Grid item xs={12} sm={4}>
+        <Grid item xs={12} sm={6} md={3}>
           <Card>
             <CardContent>
-              <Typography variant="body2" color="text.secondary">Total Withdrawals</Typography>
+              <Typography variant="body2" color="text.secondary">Total Requests</Typography>
               <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.primary }}>
                 {stats.total}
               </Typography>
             </CardContent>
           </Card>
         </Grid>
-        <Grid item xs={12} sm={4}>
+        <Grid item xs={12} sm={6} md={3}>
           <Card sx={{ borderLeft: `4px solid ${Colors.warning}` }}>
             <CardContent>
-              <Typography variant="body2" color="text.secondary">Pending</Typography>
+              <Typography variant="body2" color="text.secondary">Pending Review</Typography>
               <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.warning }}>
-                {stats.pending}
+                {stats.pendingCount}
               </Typography>
+              <Typography variant="caption" color="text.secondary">{money(stats.pendingAmount)}</Typography>
             </CardContent>
           </Card>
         </Grid>
-        <Grid item xs={12} sm={4}>
+        <Grid item xs={12} sm={6} md={3}>
+          <Card sx={{ borderLeft: `4px solid ${Colors.info}` }}>
+            <CardContent>
+              <Typography variant="body2" color="text.secondary">Awaiting Payment</Typography>
+              <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.info }}>
+                {stats.awaitingCount}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">{money(stats.awaitingAmount)}</Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+        <Grid item xs={12} sm={6} md={3}>
           <Card sx={{ borderLeft: `4px solid ${Colors.success}` }}>
             <CardContent>
-              <Typography variant="body2" color="text.secondary">Total Amount</Typography>
+              <Typography variant="body2" color="text.secondary">Total Paid Out</Typography>
               <Typography variant="h4" sx={{ fontWeight: 'bold', color: Colors.success }}>
-                KES {stats.totalAmount.toLocaleString()}
+                {money(stats.paidAmount)}
               </Typography>
             </CardContent>
           </Card>
@@ -264,9 +368,9 @@ export default function Withdrawals() {
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
           <TextField
             size="small"
-            placeholder="Search withdrawals..."
+            placeholder="Search by agent or phone..."
             value={searchTerm}
-            onChange={(e) => handleSearch(e.target.value)}
+            onChange={(e) => setSearchTerm(e.target.value)}
             sx={{ width: 250 }}
             InputProps={{
               startAdornment: (
@@ -276,36 +380,32 @@ export default function Withdrawals() {
               ),
             }}
           />
-          <FormControl size="small" sx={{ minWidth: 130 }}>
+          <FormControl size="small" sx={{ minWidth: 150 }}>
             <InputLabel>Status</InputLabel>
-            <Select
-              value={filterStatus}
-              label="Status"
-              onChange={(e) => handleFilterStatus(e.target.value)}
-            >
+            <Select value={filterStatus} label="Status" onChange={(e) => setFilterStatus(e.target.value)}>
               <MenuItem value="all">All Status</MenuItem>
               <MenuItem value="pending">Pending</MenuItem>
-              <MenuItem value="processing">Processing</MenuItem>
-              <MenuItem value="completed">Completed</MenuItem>
-              <MenuItem value="failed">Failed</MenuItem>
+              <MenuItem value="approved">Approved</MenuItem>
+              <MenuItem value="paid">Paid</MenuItem>
               <MenuItem value="rejected">Rejected</MenuItem>
             </Select>
           </FormControl>
           <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-            {getTabWithdrawals().length} withdrawals found
+            {visibleWithdrawals.length} withdrawals found
           </Typography>
         </Box>
       </Paper>
 
       {/* Tabs */}
-      <Tabs value={tabValue} onChange={(e, v) => setTabValue(v)} sx={{ mb: 3 }}>
+      <Tabs value={tabValue} onChange={(e, v) => setTabValue(v)} sx={{ mb: 3 }} variant="scrollable">
         <Tab label="All" />
-        <Tab label="Pending" />
-        <Tab label="Completed" />
-        <Tab label="Failed/Rejected" />
+        <Tab label={`Pending (${stats.pendingCount})`} />
+        <Tab label={`Awaiting Payment (${stats.awaitingCount})`} />
+        <Tab label="Paid" />
+        <Tab label="Rejected" />
       </Tabs>
 
-      {/* Withdrawals Table */}
+      {/* Table */}
       <TableContainer component={Paper}>
         <Table>
           <TableHead sx={{ bgcolor: Colors.gray[50] }}>
@@ -314,74 +414,46 @@ export default function Withdrawals() {
               <TableCell align="right">Amount</TableCell>
               <TableCell>Phone</TableCell>
               <TableCell>Status</TableCell>
-              <TableCell>Date</TableCell>
+              <TableCell>Requested</TableCell>
               <TableCell align="center">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {getTabWithdrawals().length > 0 ? (
-              getTabWithdrawals().map((withdrawal) => (
-                <TableRow key={withdrawal.id} hover>
+            {visibleWithdrawals.length > 0 ? (
+              visibleWithdrawals.map((w) => (
+                <TableRow key={w.id} hover>
                   <TableCell>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                       <Avatar sx={{ bgcolor: Colors.primary, width: 32, height: 32 }}>
-                        {withdrawal.agent_name?.charAt(0) || 'A'}
+                        {w.agent_name?.charAt(0) || 'A'}
                       </Avatar>
-                      <Typography variant="body2">{withdrawal.agent_name || 'N/A'}</Typography>
+                      <Typography variant="body2">{w.agent_name || 'N/A'}</Typography>
                     </Box>
                   </TableCell>
                   <TableCell align="right">
                     <Typography variant="body2" fontWeight={500} sx={{ color: Colors.primary }}>
-                      KES {Number(withdrawal.amount).toLocaleString()}
+                      {money(w.amount)}
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2">{withdrawal.phone_number || withdrawal.agent_phone || 'N/A'}</Typography>
+                    <Typography variant="body2">{agentPhone(w)}</Typography>
                   </TableCell>
-                  <TableCell>{getStatusChip(withdrawal.status)}</TableCell>
-                  <TableCell>
-                    {new Date(withdrawal.requested_at).toLocaleDateString()}
-                  </TableCell>
+                  <TableCell>{getStatusChip(w.status)}</TableCell>
+                  <TableCell>{fmtDate(w.requested_at)}</TableCell>
                   <TableCell align="center">
                     <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
                       <Tooltip title="View Details">
-                        <IconButton size="small" onClick={() => handleViewWithdrawal(withdrawal)}>
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            setSelectedWithdrawal(w);
+                            setOpenViewDialog(true);
+                          }}
+                        >
                           <Visibility fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      {withdrawal.status === 'pending' && (
-                        <>
-                          <Tooltip title="Approve">
-                            <IconButton
-                              size="small"
-                              color="success"
-                              onClick={() => handleProcess(withdrawal.id, 'completed')}
-                            >
-                              <CheckCircle fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Reject">
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={() => handleProcess(withdrawal.id, 'rejected')}
-                            >
-                              <Cancel fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        </>
-                      )}
-                      {withdrawal.status === 'processing' && (
-                        <Tooltip title="Mark as Paid">
-                          <IconButton
-                            size="small"
-                            color="success"
-                            onClick={() => handleProcess(withdrawal.id, 'completed')}
-                          >
-                            <CheckCircle fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
+                      {renderActions(w)}
                     </Box>
                   </TableCell>
                 </TableRow>
@@ -399,7 +471,7 @@ export default function Withdrawals() {
         </Table>
       </TableContainer>
 
-      {/* View Withdrawal Dialog */}
+      {/* View Dialog */}
       <Dialog open={openViewDialog} onClose={() => setOpenViewDialog(false)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ bgcolor: Colors.primaryBg }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -420,8 +492,10 @@ export default function Withdrawals() {
                     </Typography>
                     <Divider sx={{ my: 1 }} />
                     <Typography variant="body2"><strong>Name:</strong> {selectedWithdrawal.agent_name || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Phone:</strong> {selectedWithdrawal.phone_number || selectedWithdrawal.agent_phone || 'N/A'}</Typography>
-                    <Typography variant="body2"><strong>Email:</strong> {selectedWithdrawal.agent_email || 'N/A'}</Typography>
+                    <Typography variant="body2"><strong>Phone:</strong> {agentPhone(selectedWithdrawal)}</Typography>
+                    {selectedWithdrawal.agent_email && (
+                      <Typography variant="body2"><strong>Email:</strong> {selectedWithdrawal.agent_email}</Typography>
+                    )}
                   </Paper>
                 </Grid>
                 <Grid item xs={12}>
@@ -430,11 +504,14 @@ export default function Withdrawals() {
                       <AttachMoney sx={{ fontSize: 16 }} /> Withdrawal Details
                     </Typography>
                     <Divider sx={{ my: 1 }} />
-                    <Typography variant="body2"><strong>Amount:</strong> KES {Number(selectedWithdrawal.amount).toLocaleString()}</Typography>
-                    <Typography variant="body2"><strong>Status:</strong> {getStatusChip(selectedWithdrawal.status)}</Typography>
-                    <Typography variant="body2"><strong>Requested:</strong> {new Date(selectedWithdrawal.requested_at).toLocaleString()}</Typography>
+                    <Typography variant="body2"><strong>Amount:</strong> {money(selectedWithdrawal.amount)}</Typography>
+                    <Typography variant="body2" component="div"><strong>Status:</strong> {getStatusChip(selectedWithdrawal.status)}</Typography>
+                    <Typography variant="body2"><strong>Requested:</strong> {fmtDate(selectedWithdrawal.requested_at, true)}</Typography>
                     {selectedWithdrawal.processed_at && (
-                      <Typography variant="body2"><strong>Processed:</strong> {new Date(selectedWithdrawal.processed_at).toLocaleString()}</Typography>
+                      <Typography variant="body2"><strong>Reviewed:</strong> {fmtDate(selectedWithdrawal.processed_at, true)}</Typography>
+                    )}
+                    {selectedWithdrawal.paid_at && (
+                      <Typography variant="body2"><strong>Paid:</strong> {fmtDate(selectedWithdrawal.paid_at, true)}</Typography>
                     )}
                     {selectedWithdrawal.payment_reference && (
                       <Typography variant="body2"><strong>Reference:</strong> {selectedWithdrawal.payment_reference}</Typography>
@@ -445,54 +522,39 @@ export default function Withdrawals() {
                   </Paper>
                 </Grid>
               </Grid>
-
-              {/* Actions */}
-              {selectedWithdrawal.status === 'pending' && (
-                <Box sx={{ mt: 3, display: 'flex', gap: 2 }}>
-                  <Button
-                    variant="contained"
-                    color="success"
-                    onClick={() => {
-                      handleProcess(selectedWithdrawal.id, 'completed');
-                      setOpenViewDialog(false);
-                    }}
-                    startIcon={<CheckCircle />}
-                  >
-                    Approve
-                  </Button>
-                  <Button
-                    variant="contained"
-                    color="error"
-                    onClick={() => {
-                      handleProcess(selectedWithdrawal.id, 'rejected');
-                      setOpenViewDialog(false);
-                    }}
-                    startIcon={<Cancel />}
-                  >
-                    Reject
-                  </Button>
-                </Box>
-              )}
-              {selectedWithdrawal.status === 'processing' && (
-                <Button
-                  variant="contained"
-                  color="success"
-                  onClick={() => {
-                    handleProcess(selectedWithdrawal.id, 'completed');
-                    setOpenViewDialog(false);
-                  }}
-                  startIcon={<CheckCircle />}
-                  sx={{ mt: 2 }}
-                >
-                  Mark as Paid
-                </Button>
-              )}
+              {renderActions(selectedWithdrawal, { large: true })}
             </Box>
           )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpenViewDialog(false)}>Close</Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Confirm Dialog */}
+      <Dialog open={!!confirm} onClose={() => !processing && setConfirm(null)} maxWidth="xs" fullWidth>
+        {confirm && (
+          <>
+            <DialogTitle>{ACTIONS[confirm.status].title}</DialogTitle>
+            <DialogContent>
+              <DialogContentText sx={{ mb: 1 }}>
+                {confirm.withdrawal.agent_name || 'Agent'} · {money(confirm.withdrawal.amount)}
+              </DialogContentText>
+              <DialogContentText>{ACTIONS[confirm.status].text}</DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setConfirm(null)} disabled={processing}>Cancel</Button>
+              <Button
+                variant="contained"
+                color={confirm.status === 'rejected' ? 'error' : 'success'}
+                onClick={runAction}
+                disabled={processing}
+              >
+                {processing ? 'Working…' : 'Confirm'}
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
 
       {/* Payout Settings Dialog */}
@@ -538,18 +600,18 @@ export default function Withdrawals() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpenSettingsDialog(false)}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={handleSaveSettings}
-            sx={{ bgcolor: Colors.primary }}
-          >
+          <Button variant="contained" onClick={handleSaveSettings} sx={{ bgcolor: Colors.primary }}>
             Save Settings
           </Button>
         </DialogActions>
       </Dialog>
 
       {/* Snackbar */}
-      <Snackbar open={snackbar.open} autoHideDuration={4000} onClose={() => setSnackbar({ ...snackbar, open: false })}>
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={4000}
+        onClose={() => setSnackbar({ ...snackbar, open: false })}
+      >
         <Alert severity={snackbar.severity} sx={{ width: '100%' }}>
           {snackbar.message}
         </Alert>
