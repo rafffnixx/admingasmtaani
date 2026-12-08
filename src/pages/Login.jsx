@@ -61,7 +61,8 @@ export default function Login() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', position: 'relative', overflow: 'hidden', display: 'flex' }}>
+    // Replaced minHeight: '100vh' with height: '100vh' and overflow: 'hidden' to stop page scrolling
+    <Box sx={{ height: '100vh', overflow: 'hidden', position: 'relative', display: 'flex' }}>
       
       {/* FULL SCREEN BACKGROUND */}
       <Box
@@ -92,7 +93,7 @@ export default function Login() {
         }} />
       </Box>
 
-      {/* LEFT SIDE (Branding) - Fixed */}
+      {/* LEFT SIDE (Branding) */}
       <Box
         sx={{
           display: { xs: 'none', md: 'flex' },
@@ -101,62 +102,64 @@ export default function Login() {
           justifyContent: 'space-between',
           position: 'relative',
           zIndex: 1,
-          p: { md: 6, lg: 8 },
+          p: { md: 4, lg: 6 },
           color: '#fff',
+          height: '100%',
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
           <Box
             component="img"
             src="/branding/logo-mark.png"
             alt="Gas Mtaani"
             onError={(e) => { e.target.style.display = 'none'; }}
             sx={{
-              width: 64, height: 64, objectFit: 'contain', bgcolor: '#fff',
-              borderRadius: 3, p: 0.5, boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
+              width: 48, height: 48, objectFit: 'contain', bgcolor: '#fff',
+              borderRadius: 2, p: 0.5, boxShadow: '0 6px 24px rgba(0,0,0,0.3)',
             }}
           />
           <Box>
-            <Typography variant="h5" sx={{ fontWeight: 800, letterSpacing: 0.5, lineHeight: 1 }}>
+            <Typography variant="h6" sx={{ fontWeight: 900, letterSpacing: 0.5, lineHeight: 1 }}>
               Gas Mtaani
             </Typography>
-            <Typography variant="caption" sx={{ color: ORANGE, fontWeight: 800, letterSpacing: 1.5, fontSize: 10 }}>
+            <Typography variant="caption" sx={{ color: ORANGE, fontWeight: 800, letterSpacing: 1, fontSize: 10 }}>
               TRUSTED. DELIVERED. MTAANI.
             </Typography>
           </Box>
         </Box>
 
-        <Box sx={{ my: 'auto', py: 4 }}>
+        <Box sx={{ my: 'auto', py: 2 }}>
           <Typography
-            variant="h2"
-            sx={{ fontWeight: 900, mb: 2, lineHeight: 1.1, letterSpacing: -1, maxWidth: 600 }}
+            variant="h3"
+            sx={{ fontWeight: 900, mb: 1, lineHeight: 1.1, letterSpacing: -0.5, maxWidth: 500 }}
           >
             Run your gas delivery
             <br />
             business like <Box component="span" sx={{ color: ORANGE }}>clockwork.</Box>
           </Typography>
-          <Typography variant="body1" sx={{ opacity: 0.9, maxWidth: 480, mb: 5, fontSize: 18 }}>
+          <Typography variant="body1" sx={{ opacity: 0.9, maxWidth: 450, mb: 3, fontSize: 15 }}>
             Manage customers, agents, orders, inventory and support — all from one dashboard built for Kenya's gas market.
           </Typography>
 
-          <Stack spacing={2} sx={{ mb: 5 }}>
+          <Stack spacing={1.5} sx={{ mb: 3 }}>
             {[
               { icon: <TruckIcon />, title: 'Live order tracking' },
               { icon: <BoltIcon />, title: 'Instant inventory sync' },
               { icon: <VerifiedIcon />, title: 'Verified agent network' },
             ].map((f) => (
-              <Box key={f.title} sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Avatar sx={{ bgcolor: ORANGE, color: '#fff', width: 36, height: 36, boxShadow: '0 4px 12px rgba(249,115,22,0.4)' }}>
-                  {React.cloneElement(f.icon, { sx: { fontSize: 18 } })}
+              <Box key={f.title} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Avatar sx={{ bgcolor: ORANGE, color: '#fff', width: 32, height: 32, boxShadow: '0 4px 12px rgba(249,115,22,0.4)' }}>
+                  {React.cloneElement(f.icon, { sx: { fontSize: 16 } })}
                 </Avatar>
-                <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   {f.title}
                 </Typography>
               </Box>
             ))}
           </Stack>
 
-          <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          {/* Shrunk screenshots to fit vertically */}
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end', flexWrap: 'wrap', mt: 2 }}>
             {[
               { src: '/screenshots/01-home.png', rotate: -6 },
               { src: '/screenshots/03-tracking.png', rotate: 0 },
@@ -169,10 +172,10 @@ export default function Login() {
                 alt=""
                 onError={(e) => { e.target.style.display = 'none'; }}
                 sx={{
-                  width: { md: 120, lg: 140 },
-                  borderRadius: 4,
-                  border: '4px solid rgba(255,255,255,0.95)',
-                  boxShadow: '0 16px 40px rgba(0,0,0,0.4)',
+                  width: { md: 95, lg: 115 },
+                  borderRadius: 3,
+                  border: '3px solid rgba(255,255,255,0.95)',
+                  boxShadow: '0 12px 32px rgba(0,0,0,0.4)',
                   transform: `rotate(${s.rotate}deg)`,
                   transition: 'all 0.3s ease',
                   '&:hover': { transform: 'rotate(0deg) scale(1.05)', zIndex: 10 },
@@ -187,25 +190,26 @@ export default function Login() {
         </Typography>
       </Box>
 
-      {/* RIGHT SIDE (Form) - White Card */}
+      {/* RIGHT SIDE (Form Card) */}
       <Box
         sx={{
           flex: '1 1 45%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          p: { xs: 2, sm: 4, md: 6 },
+          p: { xs: 2, sm: 3, md: 4 },
           position: 'relative',
           zIndex: 1,
+          height: '100%',
         }}
       >
         <Paper
           elevation={24}
           sx={{
             width: '100%',
-            maxWidth: 440,
-            px: { xs: 4, sm: 5 },
-            py: { xs: 5, sm: 6 },
+            maxWidth: 400,
+            px: { xs: 4, sm: 4.5 },
+            py: { xs: 4, sm: 5 },
             borderRadius: 4,
             bgcolor: 'rgba(255,255,255,0.98)',
             backdropFilter: 'blur(20px)',
@@ -213,37 +217,37 @@ export default function Login() {
           }}
         >
           {/* Mobile Logo */}
-          <Box sx={{ display: { xs: 'flex', md: 'none' }, justifyContent: 'center', mb: 3, alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: { xs: 'flex', md: 'none' }, justifyContent: 'center', mb: 2.5, alignItems: 'center', gap: 1.5 }}>
             <Box
               component="img"
               src="/branding/logo-mark.png"
               alt="Gas Mtaani"
               onError={(e) => { e.target.style.display = 'none'; }}
-              sx={{ width: 48, height: 48, objectFit: 'contain' }}
+              sx={{ width: 44, height: 44, objectFit: 'contain' }}
             />
             <Box>
-              <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1 }}>Gas Mtaani</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 900, lineHeight: 1 }}>Gas Mtaani</Typography>
               <Typography variant="caption" sx={{ color: ORANGE, fontWeight: 800, fontSize: 9, letterSpacing: 1 }}>
                 TRUSTED. DELIVERED. MTAANI.
               </Typography>
             </Box>
           </Box>
 
-          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
-            <Avatar sx={{ bgcolor: `${ORANGE}15`, color: ORANGE, width: 56, height: 56 }}>
-              <LockOutlinedIcon sx={{ fontSize: 26 }} />
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1.5 }}>
+            <Avatar sx={{ bgcolor: `${ORANGE}15`, color: ORANGE, width: 48, height: 48 }}>
+              <LockOutlinedIcon sx={{ fontSize: 24 }} />
             </Avatar>
           </Box>
 
           <Typography variant="h5" sx={{ fontWeight: 900, textAlign: 'center', color: '#111' }}>
             Welcome back
           </Typography>
-          <Typography variant="body2" sx={{ color: '#666', textAlign: 'center', mt: 0.5, mb: 4 }}>
+          <Typography variant="body2" sx={{ color: '#666', textAlign: 'center', mt: 0.5, mb: 3 }}>
             Sign in to your admin account
           </Typography>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>
+            <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
               {error}
             </Alert>
           )}
@@ -253,14 +257,14 @@ export default function Login() {
               fullWidth
               required
               autoFocus
-              size="medium"
+              size="small"
               label="Phone Number"
               name="phone_number"
               value={form.phone_number}
               onChange={(e) => setForm({ ...form, phone_number: e.target.value })}
               autoComplete="off"
               sx={{ 
-                mb: 2.5,
+                mb: 2,
                 '& .MuiOutlinedInput-root': { '&.Mui-focused fieldset': { borderColor: ORANGE } },
                 '& .MuiInputLabel-root.Mui-focused': { color: ORANGE }
               }}
@@ -270,7 +274,7 @@ export default function Login() {
             <TextField
               fullWidth
               required
-              size="medium"
+              size="small"
               label="Password"
               name="password"
               type={showPassword ? 'text' : 'password'}
@@ -284,8 +288,8 @@ export default function Login() {
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
-                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end" tabIndex={-1}>
-                      {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end" tabIndex={-1} size="small">
+                      {showPassword ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
                     </IconButton>
                   </InputAdornment>
                 ),
@@ -299,13 +303,13 @@ export default function Login() {
               variant="contained"
               disabled={loading}
               sx={{
-                mt: 4,
-                height: 52,
+                mt: 3,
+                height: 46,
                 borderRadius: 2,
                 bgcolor: ORANGE,
                 color: '#fff',
                 fontWeight: 800,
-                fontSize: 16,
+                fontSize: 15,
                 textTransform: 'none',
                 boxShadow: `0 8px 24px ${ORANGE}50`,
                 '&:hover': {
@@ -314,11 +318,11 @@ export default function Login() {
                 },
               }}
             >
-              {loading ? <CircularProgress size={24} color="inherit" /> : 'Sign in'}
+              {loading ? <CircularProgress size={22} color="inherit" /> : 'Sign in'}
             </Button>
           </Box>
 
-          <Divider sx={{ my: 4 }} />
+          <Divider sx={{ my: 3 }} />
 
           <Typography variant="caption" sx={{ color: '#999', textAlign: 'center', display: 'block', fontWeight: 500 }}>
             Authorized personnel only · Gas Mtaani © {new Date().getFullYear()}
