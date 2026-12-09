@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Box, Paper, Typography, TextField, Button, Alert, Avatar,
+  Box, Paper, Typography, TextField, Button, Alert,
   CircularProgress, InputAdornment, IconButton, Divider, Stack,
 } from '@mui/material';
 import {
@@ -10,7 +10,6 @@ import {
   LocalShipping as TruckIcon,
   Verified as VerifiedIcon,
   Bolt as BoltIcon,
-  Person as PersonIcon,
 } from '@mui/icons-material';
 import { adminAuthAPI } from '../services/api';
 
@@ -21,16 +20,8 @@ const ORANGE_DEEP = '#C2410C';
 const INK = '#0B1220';
 const FIELD_BG = '#F3F4F6';
 
+// Animation for the form sliding in
 const SMOOTH = 'cubic-bezier(0.16, 1, 0.3, 1)';
-
-const REDUCED = {
-  '@media (prefers-reduced-motion: reduce)': {
-    animation: 'none !important',
-    transition: 'none !important',
-    transform: 'none !important',
-    opacity: '1 !important',
-  },
-};
 
 export default function Login() {
   const navigate = useNavigate();
@@ -38,7 +29,6 @@ export default function Login() {
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({ phone_number: '', password: '' });
-  const [charMissing, setCharMissing] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -102,32 +92,29 @@ export default function Login() {
     <Box
       sx={{
         height: '100vh',
-        width: '100%', // Changed from 100vw to 100% to remove white side gap
+        width: '100%',
         overflow: 'hidden',
         position: 'relative',
         display: 'flex',
-        bgcolor: ORANGE, // Fallback for any tiny gaps
-        '@keyframes floatOrb': {
-          '0%, 100%': { transform: 'translate(0, 0) scale(1)' },
-          '50%': { transform: 'translate(30px, -20px) scale(1.08)' },
-        },
+        bgcolor: ORANGE,
+        // Only the form animates
         '@keyframes formFromRight': {
-          from: { opacity: 0, transform: 'translateX(100vw)' },
-          '30%': { opacity: 1 },
+          from: { opacity: 0, transform: 'translateX(100px)' },
           to: { opacity: 1, transform: 'translateX(0)' },
         },
-        ...REDUCED,
       }}
     >
-      {/* FULL SCREEN ORANGE BACKGROUND */}
+      {/* FIXED FULL SCREEN BACKGROUND */}
       <Box
         sx={{
           position: 'absolute',
           inset: 0,
           background: `linear-gradient(135deg, ${ORANGE_LIGHT} 0%, ${ORANGE} 40%, ${ORANGE_DARK} 75%, ${ORANGE_DEEP} 100%)`,
           zIndex: 0,
+          overflow: 'hidden',
         }}
       >
+        {/* Subtle background pattern */}
         <Box
           component="img"
           src="/marketing/feature-graphic.png"
@@ -135,24 +122,31 @@ export default function Login() {
           onError={(e) => { e.target.style.display = 'none'; }}
           sx={{
             position: 'absolute', inset: 0, width: '100%', height: '100%',
-            objectFit: 'cover', opacity: 0.12, mixBlendMode: 'luminosity',
+            objectFit: 'cover', opacity: 0.1, mixBlendMode: 'luminosity',
           }}
         />
-        <Box sx={{
-          position: 'absolute', top: -160, right: -140, width: 520, height: 520,
-          borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.35) 0%, transparent 70%)',
-          animation: 'floatOrb 14s ease-in-out infinite',
-          ...REDUCED,
-        }} />
-        <Box sx={{
-          position: 'absolute', bottom: -120, left: -120, width: 420, height: 420,
-          borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,237,213,0.5) 0%, transparent 70%)',
-          animation: 'floatOrb 18s ease-in-out infinite reverse',
-          ...REDUCED,
-        }} />
+
+        {/* 3D Character hovering in the center of the screen */}
+        <Box
+          component="img"
+          src="/marketing/login-character.gif"
+          alt=""
+          onError={(e) => { e.target.style.display = 'none'; }}
+          sx={{
+            position: 'absolute',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            width: { md: 280, lg: 360 },
+            opacity: 0.9,
+            filter: 'drop-shadow(0 20px 40px rgba(124,45,18,0.4))',
+            zIndex: 0,
+            pointerEvents: 'none',
+          }}
+        />
       </Box>
 
-      {/* LEFT SIDE: BRANDING */}
+      {/* LEFT SIDE: STATIC BRANDING */}
       <Box
         sx={{
           display: { xs: 'none', md: 'flex' },
@@ -164,10 +158,10 @@ export default function Login() {
           p: { md: 6, lg: 8 },
           color: '#fff',
           height: '100%',
-          minWidth: 0, // Prevents flexbox from expanding past container
+          minWidth: 0, 
         }}
       >
-        {/* Static Top Logo */}
+        {/* Top Logo */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Box
             component="img"
@@ -189,97 +183,50 @@ export default function Login() {
           </Box>
         </Box>
 
-        {/* Middle Content with Character in Background */}
-        <Box sx={{ position: 'relative', py: 4, pr: { md: 4, lg: 8 } }}>
-          
-          {/* Character GIF positioned perfectly behind the text */}
-          <Box
+        {/* Middle Content */}
+        <Box sx={{ py: 4 }}>
+          <Typography
+            variant="h3"
             sx={{
-              position: 'absolute',
-              left: { md: '65%', lg: '75%' },
-              top: '45%',
-              transform: 'translate(-50%, -50%)',
-              width: { md: 260, lg: 340 },
-              zIndex: 0,
-              opacity: 0.95,
-              pointerEvents: 'none',
+              fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
+              textShadow: '0 2px 10px rgba(124,45,18,0.2)',
+              // Using clamp ensures text never gets cut off on smaller screens
+              fontSize: { md: 'clamp(2.5rem, 3.5vw, 3.5rem)' },
             }}
           >
-            {charMissing ? (
-              <Avatar
-                sx={{
-                  width: { md: 260, lg: 340 },
-                  height: { md: 260, lg: 340 },
-                  bgcolor: 'rgba(255,255,255,0.15)',
-                  color: '#fff',
-                }}
-              >
-                <PersonIcon sx={{ fontSize: 140 }} />
-              </Avatar>
-            ) : (
-              <Box
-                component="img"
-                src="/marketing/login-character.gif"
-                alt=""
-                onError={() => setCharMissing(true)}
-                sx={{
-                  width: '100%',
-                  height: 'auto',
-                  display: 'block',
-                  filter: 'drop-shadow(0 16px 24px rgba(124,45,18,0.35))',
-                }}
-              />
-            )}
-          </Box>
+            Run your gas delivery
+            <br />
+            business like{' '}
+            <Box component="span" sx={{ color: '#FFEDD5', textShadow: '0 4px 20px rgba(124,45,18,0.35)' }}>
+              clockwork.
+            </Box>
+          </Typography>
 
-          {/* Text elements sit safely above the GIF */}
-          <Box sx={{ position: 'relative', zIndex: 1 }}>
-            <Typography
-              variant="h3"
-              sx={{
-                fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
-                textShadow: '0 2px 10px rgba(124,45,18,0.2)',
-                // Dynamic font size prevents cutting off on zoomed screens
-                fontSize: { md: 'clamp(2rem, 3.5vw, 3.5rem)' },
-              }}
-            >
-              Run your gas delivery
-              <br />
-              business like{' '}
-              <Box component="span" sx={{ color: '#FFEDD5', textShadow: '0 4px 20px rgba(124,45,18,0.35)' }}>
-                clockwork.
-              </Box>
-            </Typography>
+          <Typography
+            variant="body1"
+            sx={{
+              opacity: 0.92, maxWidth: 450, mb: 4, fontSize: 16, lineHeight: 1.6,
+              textShadow: '0 1px 4px rgba(124,45,18,0.2)',
+            }}
+          >
+            Manage customers, agents, orders, inventory and support, all from one dashboard built for Kenya's gas market.
+          </Typography>
 
-            <Typography
-              variant="body1"
-              sx={{
-                opacity: 0.92, maxWidth: 500, mb: 4, fontSize: 16, lineHeight: 1.6,
-                textShadow: '0 1px 4px rgba(124,45,18,0.2)',
-              }}
-            >
-              Manage customers, agents, orders, inventory and support, all from one dashboard built for Kenya's gas market.
-            </Typography>
-
-            <Stack spacing={2}>
-              {features.map((f) => (
-                <Box
-                  key={f.title}
-                  sx={{ display: 'flex', alignItems: 'center', gap: 2 }}
-                >
-                  <Avatar sx={{ bgcolor: '#fff', color: ORANGE_DARK, width: 40, height: 40, boxShadow: '0 6px 18px rgba(124,45,18,0.3)' }}>
-                    {React.cloneElement(f.icon, { sx: { fontSize: 20 } })}
-                  </Avatar>
-                  <Typography variant="body1" sx={{ fontWeight: 700, fontSize: 15, textShadow: '0 1px 4px rgba(124,45,18,0.2)' }}>
-                    {f.title}
-                  </Typography>
+          <Stack spacing={2}>
+            {features.map((f) => (
+              <Box key={f.title} sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Box sx={{ bgcolor: '#fff', color: ORANGE_DARK, borderRadius: '50%', p: 1, display: 'flex', boxShadow: '0 6px 18px rgba(124,45,18,0.3)' }}>
+                  {React.cloneElement(f.icon, { sx: { fontSize: 20 } })}
                 </Box>
-              ))}
-            </Stack>
-          </Box>
+                <Typography variant="body1" sx={{ fontWeight: 700, fontSize: 15, textShadow: '0 1px 4px rgba(124,45,18,0.2)' }}>
+                  {f.title}
+                </Typography>
+              </Box>
+            ))}
+          </Stack>
         </Box>
 
-        {/* Static Bottom Screenshots */}
+        {/* Bottom Screenshots */}
         <Box>
           <Box sx={{ display: 'flex', gap: 2.5, alignItems: 'flex-end', flexWrap: 'wrap', mb: 4 }}>
             {screenshots.map((s) => (
@@ -308,7 +255,7 @@ export default function Login() {
         </Box>
       </Box>
 
-      {/* FORM: Slides from the right into the center over 5s */}
+      {/* FORM: Slides from the right */}
       <Box
         sx={{
           flex: { xs: '1 1 100%', md: '0 0 45%' },
@@ -332,9 +279,9 @@ export default function Login() {
             bgcolor: 'rgba(255,255,255,0.97)',
             backdropFilter: 'blur(20px)',
             boxShadow: '0 30px 80px rgba(124,45,18,0.45)',
-            animation: `formFromRight 5s ${SMOOTH} 0.5s both`,
+            // Slides in over 1.2 seconds
+            animation: `formFromRight 1.2s ${SMOOTH} both`,
             willChange: 'transform, opacity',
-            ...REDUCED,
           }}
         >
           {/* Mobile logo */}
@@ -429,7 +376,6 @@ export default function Login() {
                 },
                 '&:active': { transform: 'translateY(0)' },
                 '&.Mui-disabled': { background: `${ORANGE}80`, color: '#fff' },
-                ...REDUCED,
               }}
             >
               {loading ? <CircularProgress size={24} color="inherit" /> : 'Sign in'}
