@@ -1,10 +1,18 @@
 // 📁 admin-web/src/utils/colors.js
 export const Colors = {
-  primary: '#1976D2',
-  primaryDark: '#0D47A1',
-  primaryLight: '#42A5F5',
-  primaryBg: '#E3F2FD',
+  // Ocean Teal Theme
+  primary: '#0F766E',      
+  primaryDark: '#115E59',  
+  primaryLight: '#14B8A6', 
+  primaryBg: '#F0FDFA',    
 
+  // Orange Accents
+  secondary: '#F97316',
+  secondaryDark: '#EA580C',
+  secondaryLight: '#FDBA74',
+  secondaryBg: '#FFF7ED',
+
+  // Status Colors
   success: '#2E7D32',
   successBg: '#E8F5E9',
   warning: '#ED6C02',
@@ -14,6 +22,7 @@ export const Colors = {
   info: '#0288D1',
   infoBg: '#E1F5FE',
 
+  // Neutrals
   white: '#FFFFFF',
   black: '#0F172A',
   gray: {
@@ -29,16 +38,19 @@ export const Colors = {
     900: '#0F172A',
   },
 
+  // Text
   textPrimary: '#0F172A',
   textSecondary: '#475569',
   textLight: '#94A3B8',
   textInverse: '#FFFFFF',
 
+  // Surfaces
   background: '#F1F5F9',
   surface: '#FFFFFF',
   border: '#E2E8F0',
   divider: '#F1F5F9',
 
+  // Shadows
   shadow: {
     sm: '0 1px 2px rgba(15,23,42,0.06), 0 1px 3px rgba(15,23,42,0.10)',
     md: '0 2px 4px rgba(15,23,42,0.06), 0 4px 8px rgba(15,23,42,0.08)',
