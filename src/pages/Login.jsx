@@ -18,7 +18,7 @@ const ORANGE_LIGHT = '#FB923C';
 const ORANGE_DARK = '#EA580C';
 const ORANGE_DEEP = '#C2410C';
 const INK = '#FFFFFF'; 
-const FIELD_BG = 'rgba(255, 255, 255, 0.15)'; // Translucent input backgrounds
+const FIELD_BG = 'rgba(255, 255, 255, 0.15)';
 
 const SMOOTH = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
@@ -75,7 +75,6 @@ export default function Login() {
     { src: '/screenshots/04-orders.png', rotate: 6 },
   ];
 
-  // Futuristic translucent input styling
   const inputSx = {
     '& .MuiInputLabel-root': {
       color: 'rgba(255,255,255,0.7)',
@@ -135,7 +134,6 @@ export default function Login() {
           }}
         />
 
-        {/* 3D Character hovering in the center */}
         <Box
           component="img"
           src="/marketing/login-character.gif"
@@ -146,7 +144,7 @@ export default function Login() {
             top: '50%',
             left: '50%',
             transform: 'translate(-50%, -50%)',
-            width: { md: 320, lg: 420 }, // Made slightly larger so the glass effect pops over it
+            width: { md: 320, lg: 420 }, 
             opacity: 0.9,
             filter: 'drop-shadow(0 20px 40px rgba(124,45,18,0.4))',
             zIndex: 0,
@@ -218,13 +216,18 @@ export default function Login() {
             Manage customers, agents, orders, inventory and support, all from one dashboard built for Kenya's gas market.
           </Typography>
 
-          <Stack spacing={2}>
+          {/* INLINE FEATURES */}
+          <Stack 
+            direction="row" 
+            spacing={{ xs: 2, md: 3 }} 
+            sx={{ flexWrap: 'wrap', gap: 2, mt: 4 }}
+          >
             {features.map((f) => (
-              <Box key={f.title} sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Box sx={{ bgcolor: '#fff', color: ORANGE_DARK, borderRadius: '50%', p: 1, display: 'flex', boxShadow: '0 6px 18px rgba(124,45,18,0.3)' }}>
-                  {React.cloneElement(f.icon, { sx: { fontSize: 20 } })}
+              <Box key={f.title} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Box sx={{ bgcolor: '#fff', color: ORANGE_DARK, borderRadius: '50%', p: 0.75, display: 'flex', boxShadow: '0 6px 18px rgba(124,45,18,0.3)' }}>
+                  {React.cloneElement(f.icon, { sx: { fontSize: 18 } })}
                 </Box>
-                <Typography variant="body1" sx={{ fontWeight: 700, fontSize: 15, textShadow: '0 1px 4px rgba(124,45,18,0.2)' }}>
+                <Typography variant="body2" sx={{ fontWeight: 700, fontSize: 14, textShadow: '0 1px 4px rgba(124,45,18,0.2)' }}>
                   {f.title}
                 </Typography>
               </Box>
@@ -281,7 +284,6 @@ export default function Login() {
             px: { xs: 4, sm: 5 },
             py: { xs: 5, sm: 6 },
             borderRadius: 5,
-            // Glassmorphism styles
             bgcolor: 'rgba(255, 255, 255, 0.1)', 
             backdropFilter: 'blur(24px) saturate(150%)',
             WebkitBackdropFilter: 'blur(24px) saturate(150%)',
@@ -291,7 +293,6 @@ export default function Login() {
             willChange: 'transform, opacity',
           }}
         >
-          {/* Mobile logo */}
           <Box sx={{ display: { xs: 'flex', md: 'none' }, justifyContent: 'center', mb: 3, alignItems: 'center', gap: 1.5 }}>
             <Box
               component="img"
@@ -368,7 +369,6 @@ export default function Login() {
                 mt: 4,
                 height: 54,
                 borderRadius: 2.5,
-                // Bright white button to contrast the dark glass
                 bgcolor: '#fff',
                 color: ORANGE_DARK,
                 fontWeight: 900,
