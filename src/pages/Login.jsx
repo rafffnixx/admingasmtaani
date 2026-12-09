@@ -17,10 +17,9 @@ const ORANGE = '#F97316';
 const ORANGE_LIGHT = '#FB923C';
 const ORANGE_DARK = '#EA580C';
 const ORANGE_DEEP = '#C2410C';
-const INK = '#0B1220';
-const FIELD_BG = '#F3F4F6';
+const INK = '#FFFFFF'; 
+const FIELD_BG = 'rgba(255, 255, 255, 0.15)'; // Translucent input backgrounds
 
-// Animation for the form sliding in
 const SMOOTH = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 export default function Login() {
@@ -76,15 +75,27 @@ export default function Login() {
     { src: '/screenshots/04-orders.png', rotate: 6 },
   ];
 
+  // Futuristic translucent input styling
   const inputSx = {
+    '& .MuiInputLabel-root': {
+      color: 'rgba(255,255,255,0.7)',
+    },
+    '& .MuiInputLabel-root.Mui-focused': {
+      color: '#fff',
+    },
     '& .MuiOutlinedInput-root': {
       bgcolor: FIELD_BG,
+      color: '#fff',
       borderRadius: 2,
-      transition: `box-shadow 0.4s ${SMOOTH}`,
-      '& fieldset': { borderColor: 'transparent' },
-      '&:hover fieldset': { borderColor: '#D1D5DB' },
-      '&.Mui-focused': { boxShadow: `0 0 0 4px ${ORANGE}25` },
-      '&.Mui-focused fieldset': { borderColor: ORANGE, borderWidth: 2 },
+      backdropFilter: 'blur(10px)',
+      transition: `all 0.4s ${SMOOTH}`,
+      '& fieldset': { borderColor: 'rgba(255,255,255,0.3)' },
+      '&:hover fieldset': { borderColor: 'rgba(255,255,255,0.6)' },
+      '&.Mui-focused': { 
+        bgcolor: 'rgba(255,255,255,0.25)',
+        boxShadow: `0 0 0 4px rgba(255,255,255,0.2)` 
+      },
+      '&.Mui-focused fieldset': { borderColor: '#fff', borderWidth: 2 },
     },
   };
 
@@ -97,7 +108,6 @@ export default function Login() {
         position: 'relative',
         display: 'flex',
         bgcolor: ORANGE,
-        // Only the form animates
         '@keyframes formFromRight': {
           from: { opacity: 0, transform: 'translateX(100px)' },
           to: { opacity: 1, transform: 'translateX(0)' },
@@ -114,7 +124,6 @@ export default function Login() {
           overflow: 'hidden',
         }}
       >
-        {/* Subtle background pattern */}
         <Box
           component="img"
           src="/marketing/feature-graphic.png"
@@ -126,7 +135,7 @@ export default function Login() {
           }}
         />
 
-        {/* 3D Character hovering in the center of the screen */}
+        {/* 3D Character hovering in the center */}
         <Box
           component="img"
           src="/marketing/login-character.gif"
@@ -137,7 +146,7 @@ export default function Login() {
             top: '50%',
             left: '50%',
             transform: 'translate(-50%, -50%)',
-            width: { md: 280, lg: 360 },
+            width: { md: 320, lg: 420 }, // Made slightly larger so the glass effect pops over it
             opacity: 0.9,
             filter: 'drop-shadow(0 20px 40px rgba(124,45,18,0.4))',
             zIndex: 0,
@@ -161,7 +170,6 @@ export default function Login() {
           minWidth: 0, 
         }}
       >
-        {/* Top Logo */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Box
             component="img"
@@ -183,14 +191,12 @@ export default function Login() {
           </Box>
         </Box>
 
-        {/* Middle Content */}
         <Box sx={{ py: 4 }}>
           <Typography
             variant="h3"
             sx={{
               fontWeight: 900, mb: 2, lineHeight: 1.15, letterSpacing: -0.5,
               textShadow: '0 2px 10px rgba(124,45,18,0.2)',
-              // Using clamp ensures text never gets cut off on smaller screens
               fontSize: { md: 'clamp(2.5rem, 3.5vw, 3.5rem)' },
             }}
           >
@@ -226,7 +232,6 @@ export default function Login() {
           </Stack>
         </Box>
 
-        {/* Bottom Screenshots */}
         <Box>
           <Box sx={{ display: 'flex', gap: 2.5, alignItems: 'flex-end', flexWrap: 'wrap', mb: 4 }}>
             {screenshots.map((s) => (
@@ -255,7 +260,7 @@ export default function Login() {
         </Box>
       </Box>
 
-      {/* FORM: Slides from the right */}
+      {/* FORM: FUTURISTIC GLASSMORPHISM */}
       <Box
         sx={{
           flex: { xs: '1 1 100%', md: '0 0 45%' },
@@ -276,10 +281,12 @@ export default function Login() {
             px: { xs: 4, sm: 5 },
             py: { xs: 5, sm: 6 },
             borderRadius: 5,
-            bgcolor: 'rgba(255,255,255,0.97)',
-            backdropFilter: 'blur(20px)',
-            boxShadow: '0 30px 80px rgba(124,45,18,0.45)',
-            // Slides in over 1.2 seconds
+            // Glassmorphism styles
+            bgcolor: 'rgba(255, 255, 255, 0.1)', 
+            backdropFilter: 'blur(24px) saturate(150%)',
+            WebkitBackdropFilter: 'blur(24px) saturate(150%)',
+            border: '1px solid rgba(255, 255, 255, 0.3)',
+            boxShadow: '0 30px 60px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.4)',
             animation: `formFromRight 1.2s ${SMOOTH} both`,
             willChange: 'transform, opacity',
           }}
@@ -294,8 +301,8 @@ export default function Login() {
               sx={{ width: 46, height: 46, objectFit: 'contain' }}
             />
             <Box>
-              <Typography variant="h6" sx={{ fontWeight: 900, lineHeight: 1 }}>Gas Mtaani</Typography>
-              <Typography variant="caption" sx={{ color: ORANGE_DARK, fontWeight: 800, fontSize: 9, letterSpacing: 1 }}>
+              <Typography variant="h6" sx={{ color: '#fff', fontWeight: 900, lineHeight: 1 }}>Gas Mtaani</Typography>
+              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', fontWeight: 800, fontSize: 9, letterSpacing: 1 }}>
                 TRUSTED. DELIVERED. MTAANI.
               </Typography>
             </Box>
@@ -304,12 +311,12 @@ export default function Login() {
           <Typography variant="h5" sx={{ fontWeight: 900, textAlign: 'center', color: INK }}>
             Welcome back
           </Typography>
-          <Typography variant="body2" sx={{ color: '#6B7280', textAlign: 'center', mt: 0.5, mb: 4 }}>
+          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.7)', textAlign: 'center', mt: 0.5, mb: 4 }}>
             Sign in to your admin account
           </Typography>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 3, borderRadius: 2.5 }}>
+            <Alert severity="error" sx={{ mb: 3, borderRadius: 2.5, backdropFilter: 'blur(10px)' }}>
               {error}
             </Alert>
           )}
@@ -343,7 +350,7 @@ export default function Login() {
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
-                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end" tabIndex={-1} sx={{ color: ORANGE_DARK }}>
+                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end" tabIndex={-1} sx={{ color: 'rgba(255,255,255,0.7)' }}>
                       {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
                     </IconButton>
                   </InputAdornment>
@@ -361,30 +368,31 @@ export default function Login() {
                 mt: 4,
                 height: 54,
                 borderRadius: 2.5,
-                background: `linear-gradient(135deg, ${ORANGE_LIGHT} 0%, ${ORANGE} 50%, ${ORANGE_DARK} 100%)`,
-                color: '#fff',
-                fontWeight: 800,
+                // Bright white button to contrast the dark glass
+                bgcolor: '#fff',
+                color: ORANGE_DARK,
+                fontWeight: 900,
                 fontSize: 16,
-                letterSpacing: 0.3,
+                letterSpacing: 0.5,
                 textTransform: 'none',
-                boxShadow: `0 10px 28px ${ORANGE}55`,
+                boxShadow: `0 10px 28px rgba(0,0,0,0.2)`,
                 transition: `transform 0.4s ${SMOOTH}, box-shadow 0.4s ${SMOOTH}`,
                 '&:hover': {
-                  background: `linear-gradient(135deg, ${ORANGE} 0%, ${ORANGE_DARK} 60%, ${ORANGE_DEEP} 100%)`,
-                  boxShadow: `0 16px 36px ${ORANGE}75`,
+                  bgcolor: '#FFEDD5',
+                  boxShadow: `0 16px 36px rgba(0,0,0,0.3)`,
                   transform: 'translateY(-2px)',
                 },
                 '&:active': { transform: 'translateY(0)' },
-                '&.Mui-disabled': { background: `${ORANGE}80`, color: '#fff' },
+                '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,0.5)', color: 'rgba(0,0,0,0.3)' },
               }}
             >
               {loading ? <CircularProgress size={24} color="inherit" /> : 'Sign in'}
             </Button>
           </Box>
 
-          <Divider sx={{ my: 4, borderColor: '#FFEDD5' }} />
+          <Divider sx={{ my: 4, borderColor: 'rgba(255,255,255,0.2)' }} />
 
-          <Typography variant="caption" sx={{ color: '#9CA3AF', textAlign: 'center', display: 'block', fontWeight: 600, letterSpacing: 0.3 }}>
+          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)', textAlign: 'center', display: 'block', fontWeight: 600, letterSpacing: 0.5 }}>
             Authorized personnel only
           </Typography>
         </Paper>
