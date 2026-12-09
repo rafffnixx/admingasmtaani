@@ -116,6 +116,8 @@ export const adminAPI = {
   getAgentPayments: (agentId) => api.get(`/admin/agents/${agentId}/payments`),
   getAgentChats: (agentId) => api.get(`/admin/agents/${agentId}/chats`),
   getAgentTickets: (agentId) => api.get(`/admin/agents/${agentId}/tickets`),
+getSalesReport: (start, end) => api.get(`/admin/reports/sales?start=${start}&end=${end}`),
+
 
   // AGENTS — BULK
   bulkApproveAgents: (agentIds) =>
