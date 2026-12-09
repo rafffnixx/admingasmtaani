@@ -1,16 +1,10 @@
 // 📁 admin-web/src/utils/colors.js
 export const Colors = {
-  // Ocean Teal Theme
-  primary: '#0F766E',      
-  primaryDark: '#115E59',  
-  primaryLight: '#14B8A6', 
-  primaryBg: '#F0FDFA',    
-
-  // Orange Accents
-  secondary: '#F97316',
-  secondaryDark: '#EA580C',
-  secondaryLight: '#FDBA74',
-  secondaryBg: '#FFF7ED',
+  // Shiny Orange Theme
+  primary: '#F97316',      // Bright Orange
+  primaryDark: '#EA580C',  // Deep Orange for hover states
+  primaryLight: '#FB923C', // Lighter Orange for gradients
+  primaryBg: '#FFF7ED',    // Soft warm orange tint for backgrounds
 
   // Status Colors
   success: '#2E7D32',
@@ -45,7 +39,7 @@ export const Colors = {
   textInverse: '#FFFFFF',
 
   // Surfaces
-  background: '#F1F5F9',
+  background: '#F8FAFC', // Light slate grey, so the orange doesn't overwhelm the screen
   surface: '#FFFFFF',
   border: '#E2E8F0',
   divider: '#F1F5F9',
